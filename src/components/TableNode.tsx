@@ -47,15 +47,15 @@ function TableNodeComponent({ data }: NodeProps) {
       : isHighlightedByQuery
         ? "border-white/50 ring-2 ring-white/15"
         : metrics.status === "critical"
-          ? "border-[#F43F5E]/70 node-critical-pulse"
+          ? "border-[#EF4444]/75 shadow-[0_0_0_1px_rgba(239,68,68,0.2),0_12px_28px_rgba(0,0,0,0.72)]"
           : metrics.status === "warning"
             ? "border-[#F59E0B]/65"
-            : "border-white/[0.09] hover:border-white/25";
+            : "border-white/[0.1] hover:border-white/25";
 
   return (
     <div
       className={cn(
-        "w-[300px] rounded-xl bg-[#0B0B0E]/92 backdrop-blur-md border transition-colors duration-200 select-none overflow-hidden shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_16px_38px_rgba(0,0,0,0.75)]",
+        "w-[300px] rounded-xl bg-[#0B0B0F] border transition-colors duration-150 select-none overflow-hidden shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_14px_32px_rgba(0,0,0,0.75)]",
         borderClass
       )}
     >

@@ -18,6 +18,8 @@ import {
   type SchemaModalTab,
 } from "@/components/SchemaEditorModal";
 import { MigrationExportModal } from "@/components/MigrationExportModal";
+import { CloudWorkspacesModal } from "@/components/CloudWorkspacesModal";
+import { useSupabaseAuth } from "@/hooks/useSupabaseAuth";
 import { PRESET_SCHEMAS } from "@/lib/presets";
 import { parseSchema } from "@/lib/parser";
 import { runSimulation } from "@/lib/costEngine";
@@ -29,10 +31,12 @@ import {
 } from "@/lib/querySimulator";
 import { decodeShareHash, encodeShareHash } from "@/lib/shareUrl";
 import { generatePrAuditMarkdown } from "@/lib/prMarkdown";
+import type { CloudWorkspaceRecord } from "@/lib/supabase/types";
 import type {
   BottleneckIssue,
   IndexDef,
   QuerySimulationResult,
+  SchemaDialect,
   SchemaModel,
   WorkloadProfile,
 } from "@/types/schema";
@@ -73,25 +77,66 @@ const PRESET_TABLE_COUNTS: Record<string, number> = Object.fromEntries(
 interface QuarryWorkspaceProps {
   initialPresetId?: string;
   initialBaseScale?: number;
+  initialCloudWorkspace?: CloudWorkspaceRecord;
+  authError?: string | null;
 }
 
 export function QuarryWorkspace({
   initialPresetId,
   initialBaseScale = 1_000_000,
+  initialCloudWorkspace,
+  authError,
 }: QuarryWorkspaceProps) {
+  const { supabase, user, isConfigured, signInWithGoogle } = useSupabaseAuth();
+
   const resolvedPreset = useMemo(() => resolvePreset(initialPresetId), [initialPresetId]);
-  const initialSchema = useMemo(
-    () => buildInitialSchema(resolvedPreset.id),
-    [resolvedPreset.id]
-  );
+
+  const initialBootstrap = useMemo(() => {
+    if (initialCloudWorkspace) {
+      const dialectMap: Record<string, SchemaDialect> = {
+        postgres: "postgres",
+        sql: "postgres",
+        prisma: "prisma",
+        drizzle: "drizzle",
+      };
+      const dialect = dialectMap[initialCloudWorkspace.schema_format] ?? "postgres";
+      const parsed = parseSchema(
+        initialCloudWorkspace.schema_code,
+        dialect,
+        initialCloudWorkspace.name
+      );
+      if (parsed.schema) {
+        return {
+          schema: parsed.schema,
+          isCustom: true,
+          baseScale: initialCloudWorkspace.base_scale || 1_000_000,
+          workload: initialCloudWorkspace.workload || ("balanced" as WorkloadProfile),
+          appliedIds: Array.isArray(initialCloudWorkspace.applied_fixes)
+            ? initialCloudWorkspace.applied_fixes
+            : [],
+        };
+      }
+    }
+    return {
+      schema: buildInitialSchema(resolvedPreset.id),
+      isCustom: false,
+      baseScale: initialBaseScale,
+      workload: "balanced" as WorkloadProfile,
+      appliedIds: [] as string[],
+    };
+  }, [initialCloudWorkspace, resolvedPreset.id, initialBaseScale]);
 
   const [activePresetId, setActivePresetId] = useState<string>(resolvedPreset.id);
-  const [isCustomSchema, setIsCustomSchema] = useState<boolean>(false);
-  const [schema, setSchema] = useState<SchemaModel>(initialSchema);
+  const [isCustomSchema, setIsCustomSchema] = useState<boolean>(initialBootstrap.isCustom);
+  const [schema, setSchema] = useState<SchemaModel>(initialBootstrap.schema);
+  const [activeCloudWorkspace, setActiveCloudWorkspace] =
+    useState<CloudWorkspaceRecord | null>(initialCloudWorkspace ?? null);
 
-  const [baseRowScale, setBaseRowScale] = useState<number>(initialBaseScale);
-  const [workload, setWorkload] = useState<WorkloadProfile>("balanced");
-  const [appliedFixIds, setAppliedFixIds] = useState<Set<string>>(() => new Set());
+  const [baseRowScale, setBaseRowScale] = useState<number>(initialBootstrap.baseScale);
+  const [workload, setWorkload] = useState<WorkloadProfile>(initialBootstrap.workload);
+  const [appliedFixIds, setAppliedFixIds] = useState<Set<string>>(
+    () => new Set(initialBootstrap.appliedIds)
+  );
   const [customIndexes, setCustomIndexes] = useState<IndexDef[]>([]);
   const [undoStack, setUndoStack] = useState<FixHistorySnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<FixHistorySnapshot[]>([]);
@@ -105,11 +150,18 @@ export function QuarryWorkspace({
   } | null>(null);
 
   const [layoutDirection, setLayoutDirection] = useState<"LR" | "TB">("LR");
-  const [nodePositions, setNodePositions] = useState<
+  const [initialPositions, setInitialPositions] = useState<
     Record<string, { x: number; y: number }>
-  >(() => computeDagreLayout(initialSchema.tables, initialSchema.foreignKeys, "LR"));
-  const [layoutTrigger, setLayoutTrigger] = useState<number>(0);
-  const [showMiniMap, setShowMiniMap] = useState<boolean>(false);
+  >(() =>
+    computeDagreLayout(
+      initialBootstrap.schema.tables,
+      initialBootstrap.schema.foreignKeys,
+      "LR"
+    )
+  );
+  const [layoutResetKey, setLayoutResetKey] = useState<number>(0);
+  const [fitViewTrigger, setFitViewTrigger] = useState<number>(0);
+  const [showMiniMap, setShowMiniMap] = useState<boolean>(true);
 
   const [isInspectorOpen, setIsInspectorOpen] = useState<boolean>(true);
   const [editorState, setEditorState] = useState<{
@@ -117,6 +169,7 @@ export function QuarryWorkspace({
     tab: SchemaModalTab;
   }>({ open: false, tab: "editor" });
   const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
+  const [isCloudModalOpen, setIsCloudModalOpen] = useState<boolean>(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState<boolean>(false);
   const [isSwitchingPreset, setIsSwitchingPreset] = useState<boolean>(false);
   const [shareCopied, setShareCopied] = useState<boolean>(false);
@@ -136,12 +189,20 @@ export function QuarryWorkspace({
   const showToast = useCallback((message: string, canUndo = false) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ message, canUndo });
-    toastTimerRef.current = setTimeout(() => setToast(null), 2800);
+    toastTimerRef.current = setTimeout(() => setToast(null), 3200);
   }, []);
+
+  useEffect(() => {
+    if (authError) {
+      queueMicrotask(() => {
+        showToast("Google sign-in was cancelled or failed. Continuing in Guest Mode.");
+      });
+    }
+  }, [authError, showToast]);
 
   // Hydrate shared #q=... state if present in URL on mount
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || initialCloudWorkspace) return;
     const hash = window.location.hash;
     if (!hash || !hash.includes("q=")) return;
     const decoded = decodeShareHash(hash);
@@ -162,13 +223,13 @@ export function QuarryWorkspace({
       setWorkload(decoded.workload);
       setAppliedFixIds(new Set(decoded.appliedFixIds));
       setCustomIndexes(decoded.customIndexes);
-      setNodePositions(
+      setInitialPositions(
         computeDagreLayout(parsed.schema!.tables, parsed.schema!.foreignKeys, "LR")
       );
-      setLayoutTrigger((n) => n + 1);
+      setLayoutResetKey((n) => n + 1);
       showToast("Restored shared schema state");
     });
-  }, [showToast]);
+  }, [initialCloudWorkspace, showToast]);
 
   const [activeQueryPrompt, setActiveQueryPrompt] = useState<string | null>(null);
   const [activeQueryOverride, setActiveQueryOverride] = useState<{
@@ -243,7 +304,7 @@ export function QuarryWorkspace({
     showToast("Redid index change");
   }, [redoStack, appliedFixIds, customIndexes, showToast]);
 
-  // Global keyboard shortcuts: Cmd/Ctrl+K (Command Palette), Cmd/Ctrl+Z (Undo), Cmd/Ctrl+Shift+Z (Redo)
+  // Global keyboard shortcuts: Cmd/Ctrl+K, Cmd/Ctrl+S, Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -255,6 +316,12 @@ export function QuarryWorkspace({
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setIsPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        setIsCloudModalOpen(true);
         return;
       }
 
@@ -281,6 +348,7 @@ export function QuarryWorkspace({
 
       setActivePresetId(preset.id);
       setIsCustomSchema(false);
+      setActiveCloudWorkspace(null);
       setSchema(parsed.schema);
       setAppliedFixIds(new Set());
       setCustomIndexes([]);
@@ -292,10 +360,10 @@ export function QuarryWorkspace({
       setActiveQueryPrompt(null);
       setActiveQueryOverride(null);
       setQueryError(null);
-      setNodePositions(
+      setInitialPositions(
         computeDagreLayout(parsed.schema.tables, parsed.schema.foreignKeys, layoutDirection)
       );
-      setLayoutTrigger((n) => n + 1);
+      setLayoutResetKey((n) => n + 1);
       if (switchTimerRef.current) clearTimeout(switchTimerRef.current);
       setIsSwitchingPreset(true);
       switchTimerRef.current = setTimeout(() => {
@@ -308,6 +376,7 @@ export function QuarryWorkspace({
   const handleApplyCustomSchema = useCallback(
     (nextSchema: SchemaModel) => {
       setIsCustomSchema(true);
+      setActiveCloudWorkspace(null);
       setSchema(nextSchema);
       setAppliedFixIds(new Set());
       setCustomIndexes([]);
@@ -319,32 +388,68 @@ export function QuarryWorkspace({
       setActiveQueryPrompt(null);
       setActiveQueryOverride(null);
       setQueryError(null);
-      setNodePositions(
+      setInitialPositions(
         computeDagreLayout(nextSchema.tables, nextSchema.foreignKeys, layoutDirection)
       );
-      setLayoutTrigger((n) => n + 1);
+      setLayoutResetKey((n) => n + 1);
       showToast(`Loaded ${nextSchema.name}`);
+    },
+    [layoutDirection, showToast]
+  );
+
+  const handleLoadCloudWorkspace = useCallback(
+    (record: CloudWorkspaceRecord) => {
+      const dialectMap: Record<string, SchemaDialect> = {
+        postgres: "postgres",
+        sql: "postgres",
+        prisma: "prisma",
+        drizzle: "drizzle",
+      };
+      const dialect = dialectMap[record.schema_format] ?? "postgres";
+      const parsed = parseSchema(record.schema_code, dialect, record.name);
+      if (!parsed.schema) {
+        showToast("Could not parse saved cloud schema.");
+        return;
+      }
+
+      setIsCustomSchema(true);
+      setActiveCloudWorkspace(record);
+      setSchema(parsed.schema);
+      setBaseRowScale(record.base_scale || 1_000_000);
+      setWorkload(record.workload || "balanced");
+      setAppliedFixIds(new Set(Array.isArray(record.applied_fixes) ? record.applied_fixes : []));
+      setCustomIndexes([]);
+      setUndoStack([]);
+      setRedoStack([]);
+      setSelectedTable(null);
+      setActiveQueryPrompt(null);
+      setActiveQueryOverride(null);
+      setInitialPositions(
+        computeDagreLayout(parsed.schema.tables, parsed.schema.foreignKeys, layoutDirection)
+      );
+      setLayoutResetKey((n) => n + 1);
+      showToast(`Loaded cloud snapshot "${record.name}"`);
     },
     [layoutDirection, showToast]
   );
 
   const handleAutoLayout = useCallback(
     (dir: "LR" | "TB" = layoutDirection) => {
-      setNodePositions(computeDagreLayout(schema.tables, schema.foreignKeys, dir));
-      setLayoutTrigger((n) => n + 1);
+      setInitialPositions(computeDagreLayout(schema.tables, schema.foreignKeys, dir));
+      setLayoutResetKey((n) => n + 1);
     },
     [schema, layoutDirection]
   );
 
   const handleFitView = useCallback(() => {
-    setLayoutTrigger((n) => n + 1);
+    setFitViewTrigger((n) => n + 1);
   }, []);
 
   const handleToggleDirection = useCallback(() => {
     const nextDir = layoutDirection === "LR" ? "TB" : "LR";
     setLayoutDirection(nextDir);
-    setNodePositions(computeDagreLayout(schema.tables, schema.foreignKeys, nextDir));
-    setLayoutTrigger((n) => n + 1);
+    setInitialPositions(computeDagreLayout(schema.tables, schema.foreignKeys, nextDir));
+    setLayoutResetKey((n) => n + 1);
   }, [layoutDirection, schema]);
 
   const handleHoverIssue = useCallback((tableName: string | null, edgeId: string | null) => {
@@ -485,7 +590,7 @@ export function QuarryWorkspace({
     setQueryError(null);
   }, []);
 
-  const handleShareLink = useCallback(async () => {
+  const handleShareStateless = useCallback(async () => {
     const hash = encodeShareHash({
       v: 2,
       source: schema.rawSource,
@@ -499,7 +604,11 @@ export function QuarryWorkspace({
     });
 
     if (typeof window !== "undefined") {
-      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${hash}`);
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${window.location.search}${hash}`
+      );
       const fullUrl = window.location.href;
       try {
         await navigator.clipboard.writeText(fullUrl);
@@ -508,7 +617,7 @@ export function QuarryWorkspace({
       }
       setShareCopied(true);
       setTimeout(() => setShareCopied(false), 1800);
-      showToast("Shareable link copied to clipboard");
+      showToast("Stateless shareable link copied");
     }
   }, [
     schema,
@@ -520,6 +629,19 @@ export function QuarryWorkspace({
     activePresetId,
     showToast,
   ]);
+
+  const handleShareCloud = useCallback(async () => {
+    if (!activeCloudWorkspace || typeof window === "undefined") return;
+    const url = `${window.location.origin}/s/${activeCloudWorkspace.short_id}`;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      // Ignore clipboard failure
+    }
+    setShareCopied(true);
+    setTimeout(() => setShareCopied(false), 1800);
+    showToast(`Copied cloud short link /s/${activeCloudWorkspace.short_id}`);
+  }, [activeCloudWorkspace, showToast]);
 
   const handleCopyPrMarkdown = useCallback(async () => {
     const md = generatePrAuditMarkdown(schema, simulation);
@@ -546,7 +668,6 @@ export function QuarryWorkspace({
         },
       });
 
-      // Composite high-DPI PNG with crisp Quarry watermark footer
       const img = new Image();
       img.onload = () => {
         const outCanvas = document.createElement("canvas");
@@ -596,21 +717,26 @@ export function QuarryWorkspace({
           presets={PRESET_SCHEMAS}
           activePresetId={activePresetId}
           isCustomSchema={isCustomSchema}
-          customSchemaName={schema.name}
+          customSchemaName={activeCloudWorkspace?.name || schema.name}
           tableCount={schema.tables.length}
           presetTableCounts={PRESET_TABLE_COUNTS}
           onSelectPreset={handleSelectPreset}
           onOpenEditor={() => setEditorState({ open: true, tab: "editor" })}
           onOpenGitHubImport={() => setEditorState({ open: true, tab: "github" })}
+          onOpenCloudWorkspaces={() => setIsCloudModalOpen(true)}
+          onSaveSnapshot={() => setIsCloudModalOpen(true)}
           onOpenExportSql={() => setIsExportOpen(true)}
           onCopyPrMarkdown={handleCopyPrMarkdown}
           onExportPng={handleExportPng}
-          onShareLink={handleShareLink}
+          onShareStateless={handleShareStateless}
+          onShareCloud={handleShareCloud}
+          activeCloudShortId={activeCloudWorkspace?.short_id ?? null}
           shareCopied={shareCopied}
           appliedCount={simulation.appliedCount}
           healthScore={simulation.healthScore}
           isInspectorOpen={isInspectorOpen}
           onToggleInspector={() => setIsInspectorOpen((prev) => !prev)}
+          onAuthNotice={(msg) => showToast(msg)}
         />
 
         <main className="flex-1 min-h-0 flex relative overflow-hidden">
@@ -623,8 +749,9 @@ export function QuarryWorkspace({
                 canvasRef={canvasRef}
                 schema={schema}
                 simulation={simulation}
-                nodePositions={nodePositions}
-                onUpdateNodePositions={setNodePositions}
+                initialPositions={initialPositions}
+                layoutResetKey={layoutResetKey}
+                fitViewTrigger={fitViewTrigger}
                 selectedTable={selectedTable}
                 onSelectTable={setSelectedTable}
                 highlightedTables={queryResult?.involvedTables ?? []}
@@ -633,7 +760,6 @@ export function QuarryWorkspace({
                 focusTableRequest={focusTableRequest}
                 showMiniMap={showMiniMap}
                 layoutDirection={layoutDirection}
-                layoutTrigger={layoutTrigger}
                 customIndexes={customIndexes}
                 onToggleColumnIndex={handleToggleColumnIndex}
               />
@@ -683,14 +809,14 @@ export function QuarryWorkspace({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 6 }}
                   transition={{ duration: 0.16 }}
-                  className="pointer-events-auto absolute bottom-20 left-1/2 -translate-x-1/2 z-40 rounded-full bg-[#0B0B0E]/95 backdrop-blur-xl border border-white/[0.12] px-3.5 py-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.85)] flex items-center gap-2.5 text-xs text-[#FAFAFA]"
+                  className="pointer-events-auto absolute bottom-20 left-1/2 -translate-x-1/2 z-40 rounded-full bg-[#0B0B0E]/95 backdrop-blur-xl border border-white/[0.12] px-3.5 py-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.85)] flex items-center gap-2.5 text-xs text-[#FAFAFA] max-w-[90vw]"
                 >
-                  <span>{toast.message}</span>
+                  <span className="truncate">{toast.message}</span>
                   {toast.canUndo && undoStack.length > 0 && (
                     <button
                       type="button"
                       onClick={handleUndo}
-                      className="font-mono text-[10.5px] text-[#34D399] hover:text-white underline underline-offset-2"
+                      className="font-mono text-[10.5px] text-[#34D399] hover:text-white underline underline-offset-2 shrink-0"
                     >
                       Undo (⌘Z)
                     </button>
@@ -744,7 +870,7 @@ export function QuarryWorkspace({
           onResetFixes={handleRevertAll}
           onOpenGitHubImport={() => setEditorState({ open: true, tab: "github" })}
           onOpenLockAuditor={() => setEditorState({ open: true, tab: "auditor" })}
-          onCopyShareLink={handleShareLink}
+          onCopyShareLink={activeCloudWorkspace ? handleShareCloud : handleShareStateless}
           onCopyPrMarkdown={handleCopyPrMarkdown}
         />
 
@@ -756,6 +882,36 @@ export function QuarryWorkspace({
             baseRowScale={baseRowScale}
             onClose={() => setEditorState((prev) => ({ ...prev, open: false }))}
             onApplySchema={handleApplyCustomSchema}
+          />
+        )}
+
+        {isCloudModalOpen && (
+          <CloudWorkspacesModal
+            supabase={supabase}
+            user={user}
+            isConfigured={isConfigured}
+            activeCloudWorkspace={activeCloudWorkspace}
+            currentSchemaName={schema.name}
+            currentDialect={schema.dialect}
+            currentRawSource={schema.rawSource}
+            currentBaseScale={baseRowScale}
+            currentWorkload={workload}
+            currentAppliedFixes={Array.from(appliedFixIds)}
+            currentHealthScore={simulation.healthScore}
+            onClose={() => setIsCloudModalOpen(false)}
+            onSignInGoogle={() => {
+              signInWithGoogle("/studio");
+            }}
+            onSavedWorkspace={(record) => {
+              setActiveCloudWorkspace(record);
+              showToast(`Saved "${record.name}" (/s/${record.short_id})`);
+            }}
+            onLoadWorkspace={handleLoadCloudWorkspace}
+            onDeletedWorkspace={(deletedId) => {
+              if (activeCloudWorkspace?.id === deletedId) {
+                setActiveCloudWorkspace(null);
+              }
+            }}
           />
         )}
 

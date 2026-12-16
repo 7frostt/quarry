@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
 import {
   ReactFlow,
   Background,
   BackgroundVariant,
   Controls,
   MiniMap,
+  useNodesState,
   useReactFlow,
   type Edge,
   type Node,
-  type OnNodesChange,
+  type NodeMouseHandler,
   type NodeTypes,
   type EdgeTypes,
 } from "@xyflow/react";
@@ -18,9 +19,9 @@ import "@xyflow/react/dist/style.css";
 
 import { TableNode, type TableNodeData } from "@/components/TableNode";
 import { RelationshipEdge, type RelationshipEdgeData } from "@/components/RelationshipEdge";
-import { getHealthColors } from "@/lib/utils";
 import type { IndexDef, SchemaModel, SimulationResult } from "@/types/schema";
 
+// Strictly module-scoped so React Flow never remounts nodes/edges on drag frames
 const nodeTypes: NodeTypes = {
   tableNode: TableNode,
 };
@@ -40,12 +41,9 @@ interface SchemaCanvasProps {
   canvasRef?: RefObject<HTMLDivElement | null>;
   schema: SchemaModel;
   simulation: SimulationResult;
-  nodePositions: Record<string, { x: number; y: number }>;
-  onUpdateNodePositions: (
-    updater: (
-      prev: Record<string, { x: number; y: number }>
-    ) => Record<string, { x: number; y: number }>
-  ) => void;
+  initialPositions: Record<string, { x: number; y: number }>;
+  layoutResetKey: number;
+  fitViewTrigger: number;
   selectedTable: string | null;
   onSelectTable: (tableName: string | null) => void;
   highlightedTables: string[];
@@ -54,7 +52,6 @@ interface SchemaCanvasProps {
   focusTableRequest: { table: string; seq: number } | null;
   showMiniMap: boolean;
   layoutDirection: "LR" | "TB";
-  layoutTrigger: number;
   customIndexes: IndexDef[];
   onToggleColumnIndex: (tableName: string, columnName: string) => void;
 }
@@ -63,8 +60,9 @@ export function SchemaCanvas({
   canvasRef,
   schema,
   simulation,
-  nodePositions,
-  onUpdateNodePositions,
+  initialPositions,
+  layoutResetKey,
+  fitViewTrigger,
   selectedTable,
   onSelectTable,
   highlightedTables,
@@ -73,24 +71,101 @@ export function SchemaCanvas({
   focusTableRequest,
   showMiniMap,
   layoutDirection,
-  layoutTrigger,
   customIndexes,
   onToggleColumnIndex,
 }: SchemaCanvasProps) {
   const { fitView } = useReactFlow();
-  const prevTriggerRef = useRef<number>(layoutTrigger);
+  const prevLayoutResetRef = useRef<number>(layoutResetKey);
+  const prevFitTriggerRef = useRef<number>(fitViewTrigger);
   const prevFocusSeqRef = useRef<number>(0);
 
+  const highlightedSet = useMemo(() => new Set(highlightedTables), [highlightedTables]);
+
+  const buildNodeData = useCallback(
+    (table: SchemaModel["tables"][number]): TableNodeData => {
+      const customColsForTable = customIndexes
+        .filter((idx) => idx.table === table.name)
+        .map((idx) => idx.columns[0])
+        .filter(Boolean);
+
+      return {
+        table,
+        metrics: simulation.tableMetrics[table.name],
+        isSelected: selectedTable === table.name,
+        isHighlightedByQuery: highlightedSet.has(table.name),
+        isHoveredFromInspector: hoveredTable === table.name,
+        layoutDirection,
+        customIndexedColumns: customColsForTable,
+        onToggleColumnIndex,
+      };
+    },
+    [
+      simulation.tableMetrics,
+      selectedTable,
+      highlightedSet,
+      hoveredTable,
+      layoutDirection,
+      customIndexes,
+      onToggleColumnIndex,
+    ]
+  );
+
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node<TableNodeData>>(
+    schema.tables.map((table) => ({
+      id: table.name,
+      type: "tableNode",
+      position: initialPositions[table.name] ?? { x: 0, y: 0 },
+      data: buildNodeData(table),
+    }))
+  );
+
+  // Reset positions ONLY when switching presets, applying new schema, or clicking Auto-Layout/Direction
   useEffect(() => {
-    if (prevTriggerRef.current !== layoutTrigger) {
-      prevTriggerRef.current = layoutTrigger;
+    if (prevLayoutResetRef.current !== layoutResetKey) {
+      prevLayoutResetRef.current = layoutResetKey;
+      setNodes(
+        schema.tables.map((table) => ({
+          id: table.name,
+          type: "tableNode",
+          position: initialPositions[table.name] ?? { x: 0, y: 0 },
+          data: buildNodeData(table),
+        }))
+      );
       const timer = setTimeout(() => {
         fitView({ padding: CANVAS_FIT_PADDING, duration: 280 });
       }, 40);
       return () => clearTimeout(timer);
     }
-  }, [layoutTrigger, fitView]);
+  }, [layoutResetKey, schema.tables, initialPositions, buildNodeData, setNodes, fitView]);
 
+  // Patch node data in-place when telemetry or selection changes, preserving dragged {x, y} positions
+  useEffect(() => {
+    if (prevLayoutResetRef.current !== layoutResetKey) return;
+    setNodes((prev) => {
+      const tableMap = new Map(schema.tables.map((t) => [t.name, t]));
+      return prev.map((existing) => {
+        const table = tableMap.get(existing.id);
+        if (!table) return existing;
+        return {
+          ...existing,
+          data: buildNodeData(table),
+        };
+      });
+    });
+  }, [schema.tables, buildNodeData, setNodes, layoutResetKey]);
+
+  // Explicit Fit View button trigger
+  useEffect(() => {
+    if (prevFitTriggerRef.current !== fitViewTrigger) {
+      prevFitTriggerRef.current = fitViewTrigger;
+      const timer = setTimeout(() => {
+        fitView({ padding: CANVAS_FIT_PADDING, duration: 280 });
+      }, 30);
+      return () => clearTimeout(timer);
+    }
+  }, [fitViewTrigger, fitView]);
+
+  // Focus single node request (from Command Palette or Inspector click)
   useEffect(() => {
     if (focusTableRequest && focusTableRequest.seq !== prevFocusSeqRef.current) {
       prevFocusSeqRef.current = focusTableRequest.seq;
@@ -102,45 +177,6 @@ export function SchemaCanvas({
       });
     }
   }, [focusTableRequest, fitView]);
-
-  const highlightedSet = useMemo(() => new Set(highlightedTables), [highlightedTables]);
-
-  const nodes: Node<TableNodeData>[] = useMemo(() => {
-    return schema.tables.map((table) => {
-      const metrics = simulation.tableMetrics[table.name];
-      const pos = nodePositions[table.name] ?? { x: 0, y: 0 };
-      const customColsForTable = customIndexes
-        .filter((idx) => idx.table === table.name)
-        .map((idx) => idx.columns[0])
-        .filter(Boolean);
-
-      return {
-        id: table.name,
-        type: "tableNode",
-        position: pos,
-        data: {
-          table,
-          metrics,
-          isSelected: selectedTable === table.name,
-          isHighlightedByQuery: highlightedSet.has(table.name),
-          isHoveredFromInspector: hoveredTable === table.name,
-          layoutDirection,
-          customIndexedColumns: customColsForTable,
-          onToggleColumnIndex,
-        },
-      };
-    });
-  }, [
-    schema.tables,
-    simulation.tableMetrics,
-    nodePositions,
-    selectedTable,
-    highlightedSet,
-    hoveredTable,
-    layoutDirection,
-    customIndexes,
-    onToggleColumnIndex,
-  ]);
 
   const edges: Edge<RelationshipEdgeData>[] = useMemo(() => {
     return schema.foreignKeys.map((fk) => {
@@ -165,20 +201,29 @@ export function SchemaCanvas({
     });
   }, [schema.foreignKeys, simulation.edgeMetrics, hoveredEdgeId, hoveredTable]);
 
-  const handleNodesChange: OnNodesChange<Node<TableNodeData>> = (changes) => {
-    const positionChanges = changes.getByType("position");
-    if (positionChanges.length === 0) return;
+  const handleNodeClick: NodeMouseHandler<Node<TableNodeData>> = useCallback(
+    (_event, node) => {
+      onSelectTable(node.id);
+    },
+    [onSelectTable]
+  );
 
-    onUpdateNodePositions((prev) => {
-      const nextMap: Record<string, { x: number; y: number }> = { ...prev };
-      for (const change of positionChanges) {
-        if (change.position) {
-          nextMap[change.id] = change.position;
-        }
-      }
-      return nextMap;
-    });
-  };
+  const handlePaneClick = useCallback(() => {
+    onSelectTable(null);
+  }, [onSelectTable]);
+
+  const getMiniMapNodeStroke = useCallback(
+    (node: Node<TableNodeData>) => {
+      const metric = simulation.tableMetrics[node.id];
+      if (!metric) return "#3F3F46";
+      if (metric.status === "critical") return "#EF4444";
+      if (metric.status === "warning") return "#F59E0B";
+      return "#10B981";
+    },
+    [simulation.tableMetrics]
+  );
+
+  const getMiniMapNodeColor = useCallback(() => "#14141A", []);
 
   return (
     <div ref={canvasRef} className="relative w-full h-full bg-[#050505]">
@@ -187,9 +232,9 @@ export function SchemaCanvas({
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        onNodesChange={handleNodesChange}
-        onNodeClick={(_event, node) => onSelectTable(node.id)}
-        onPaneClick={() => onSelectTable(null)}
+        onNodesChange={onNodesChange}
+        onNodeClick={handleNodeClick}
+        onPaneClick={handlePaneClick}
         fitView
         fitViewOptions={{ padding: CANVAS_FIT_PADDING }}
         minZoom={0.25}
@@ -212,12 +257,17 @@ export function SchemaCanvas({
             position="bottom-right"
             pannable
             zoomable
-            nodeColor={(node) => {
-              const metric = simulation.tableMetrics[node.id];
-              return metric ? getHealthColors(metric.status).hex : "#27272A";
-            }}
-            maskColor="rgba(5, 5, 5, 0.72)"
-            className="!hidden xl:!block !w-[148px] !h-[96px] !bottom-20 !right-5"
+            width={184}
+            height={118}
+            bgColor="#09090D"
+            nodeColor={getMiniMapNodeColor}
+            nodeStrokeColor={getMiniMapNodeStroke}
+            nodeStrokeWidth={2.5}
+            nodeBorderRadius={4}
+            maskColor="rgba(5, 5, 8, 0.72)"
+            maskStrokeColor="rgba(255, 255, 255, 0.22)"
+            maskStrokeWidth={1.5}
+            className="!hidden xl:!block !bottom-20 !right-5 !bg-[#09090D]/90 !border !border-white/[0.08] !rounded-xl !overflow-hidden !shadow-2xl"
           />
         )}
       </ReactFlow>

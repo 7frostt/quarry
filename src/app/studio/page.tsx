@@ -31,6 +31,7 @@ function StudioContent() {
   const searchParams = useSearchParams();
   const presetParam = searchParams.get("preset");
   const scaleParam = searchParams.get("scale");
+  const authErrorParam = searchParams.get("auth_error");
   const resolvedScale = parseScaleParam(scaleParam, presetParam);
 
   return (
@@ -38,6 +39,7 @@ function StudioContent() {
       key={`${presetParam ?? "default"}-${resolvedScale}`}
       initialPresetId={presetParam ?? undefined}
       initialBaseScale={resolvedScale}
+      authError={authErrorParam}
     />
   );
 }

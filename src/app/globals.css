@@ -216,6 +216,10 @@ input[type="range"].quarry-slider::-moz-range-thumb {
 }
 
 /* React Flow Dark Theme Overrides */
+.react-flow__node {
+  transition: none !important;
+}
+
 .react-flow__controls {
   background: rgba(17, 17, 20, 0.9) !important;
   backdrop-filter: blur(12px);

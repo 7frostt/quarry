@@ -70,16 +70,17 @@ function RelationshipEdgeComponent({
           <div
             style={{
               position: "absolute",
-              transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
+              transform: `translate(-50%, -50%) translate(${labelX}px,${labelY - 12}px)`,
               pointerEvents: "none",
+              zIndex: 20,
             }}
             className={cn(
-              "px-1.5 py-0.5 rounded-md text-[10px] font-mono font-medium tabular-nums border shadow-md whitespace-nowrap backdrop-blur-sm",
+              "px-2 py-0.5 rounded-md text-[10px] font-mono font-medium tabular-nums border shadow-[0_4px_12px_rgba(0,0,0,0.7)] whitespace-nowrap",
               isCritical
-                ? "bg-[#190B10]/95 text-[#FB7185] border-[#F43F5E]/50"
+                ? "bg-[#190B10] text-[#FB7185] border-[#EF4444]/50"
                 : isBottleneck
-                  ? "bg-[#1A1307]/95 text-[#FBBF24] border-[#F59E0B]/50"
-                  : "bg-[#091812]/95 text-[#34D399] border-[#10B981]/50"
+                  ? "bg-[#1A1307] text-[#FBBF24] border-[#F59E0B]/50"
+                  : "bg-[#091812] text-[#34D399] border-[#10B981]/50"
             )}
           >
             {metrics.label}

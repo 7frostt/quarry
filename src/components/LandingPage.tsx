@@ -11,6 +11,7 @@ import {
   useTransform,
 } from "framer-motion";
 import { ArrowRight, ExternalLink } from "lucide-react";
+import { AuthButton } from "@/components/AuthButton";
 import { HeroSimulatorCard } from "@/components/HeroSimulatorCard";
 import { WorkflowBento } from "@/components/WorkflowBento";
 import { CostModelSection } from "@/components/CostModelSection";
@@ -77,7 +78,7 @@ export function LandingPage() {
             >
               <div className="w-7 h-7 rounded-full bg-white/[0.05] border border-white/[0.1] group-hover:border-white/25 flex items-center justify-center transition-colors">
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <rect x="2" y="2" width="5" height="5" rx="1" stroke="#A5B4FC" strokeWidth="1.5" />
+                  <rect x="2" y="2" width="5" height="5" rx="1" stroke="#FAFAFA" strokeWidth="1.5" />
                   <rect x="9" y="9" width="5" height="5" rx="1" stroke="#34D399" strokeWidth="1.5" />
                   <path d="M7 4.5H11.5V9" stroke="#A1A1AA" strokeWidth="1.3" strokeLinecap="round" />
                 </svg>
@@ -114,18 +115,21 @@ export function LandingPage() {
               </a>
             </nav>
 
-            <motion.div whileTap={{ scale: 0.96 }}>
-              <Link
-                href="/studio"
-                className="group btn-sheen h-8 px-3.5 rounded-full bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#050505] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0"
-              >
-                <span>Open Studio</span>
-                <ArrowRight
-                  className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
-                  aria-hidden="true"
-                />
-              </Link>
-            </motion.div>
+            <div className="flex items-center gap-2 shrink-0">
+              <AuthButton pillRounded nextPath="/studio" />
+              <motion.div whileTap={{ scale: 0.96 }}>
+                <Link
+                  href="/studio"
+                  className="group btn-sheen h-8 px-3.5 rounded-full bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#050505] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0"
+                >
+                  <span>Open Studio</span>
+                  <ArrowRight
+                    className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
+                    aria-hidden="true"
+                  />
+                </Link>
+              </motion.div>
+            </div>
           </div>
         </header>
 
