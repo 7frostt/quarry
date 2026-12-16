@@ -1,0 +1,89 @@
+"use client";
+
+import { memo } from "react";
+import {
+  BaseEdge,
+  EdgeLabelRenderer,
+  getSmoothStepPath,
+  type EdgeProps,
+} from "@xyflow/react";
+import { cn } from "@/lib/utils";
+import type { EdgeMetrics } from "@/types/schema";
+
+export interface RelationshipEdgeData extends Record<string, unknown> {
+  metrics?: EdgeMetrics;
+}
+
+function RelationshipEdgeComponent({
+  id,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourcePosition,
+  targetPosition,
+  data,
+}: EdgeProps) {
+  const edgeData = (data ?? {}) as RelationshipEdgeData;
+  const metrics = edgeData.metrics;
+
+  const [edgePath, labelX, labelY] = getSmoothStepPath({
+    sourceX,
+    sourceY,
+    sourcePosition,
+    targetX,
+    targetY,
+    targetPosition,
+    borderRadius: 12,
+  });
+
+  const isBottleneck = metrics && !metrics.isIndexed && metrics.status !== "healthy";
+  const isCritical = metrics?.status === "critical" && !metrics?.isIndexed;
+  const wasFixed = Boolean(metrics?.wasVirtuallyFixed);
+
+  const strokeColor = isCritical
+    ? "#F43F5E"
+    : isBottleneck
+      ? "#F59E0B"
+      : wasFixed
+        ? "#10B981"
+        : "#52525B";
+
+  return (
+    <>
+      <BaseEdge
+        id={id}
+        path={edgePath}
+        style={{
+          stroke: strokeColor,
+          strokeWidth: isBottleneck ? 2.25 : wasFixed ? 2 : 1.5,
+          strokeDasharray: isBottleneck ? "6 4" : undefined,
+          animation: isBottleneck ? "quarry-dash 0.7s linear infinite" : undefined,
+        }}
+      />
+      {(isBottleneck || wasFixed) && metrics && (
+        <EdgeLabelRenderer>
+          <div
+            style={{
+              position: "absolute",
+              transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
+              pointerEvents: "none",
+            }}
+            className={cn(
+              "px-1.5 py-0.5 rounded text-[10px] font-mono font-medium tabular-nums border shadow-sm whitespace-nowrap",
+              isCritical
+                ? "bg-[#190B10] text-[#FB7185] border-[#F43F5E]/50"
+                : isBottleneck
+                  ? "bg-[#1A1307] text-[#FBBF24] border-[#F59E0B]/50"
+                  : "bg-[#091812] text-[#34D399] border-[#10B981]/50"
+            )}
+          >
+            {metrics.label}
+          </div>
+        </EdgeLabelRenderer>
+      )}
+    </>
+  );
+}
+
+export const RelationshipEdge = memo(RelationshipEdgeComponent);

@@ -1,26 +1,171 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: #09090b;
+  --color-surface: #111113;
+  --color-border: #27272a;
+  --color-foreground: #fafafa;
+  --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+:root {
+  color-scheme: dark;
+}
+
+@layer base {
+  button:not(:disabled),
+  a[href],
+  summary,
+  select:not(:disabled),
+  input[type="range"]:not(:disabled),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid #6366f1;
+    outline-offset: 2px;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* Custom Range Slider */
+input[type="range"].quarry-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: #27272a;
+}
+
+input[type="range"].quarry-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #6366f1;
+  border: 2px solid #fafafa;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+input[type="range"].quarry-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+  background: #818cf8;
+}
+
+input[type="range"].quarry-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #6366f1;
+  border: 2px solid #fafafa;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+/* Subtle dark scrollbars */
+.quarry-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.quarry-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.quarry-scroll::-webkit-scrollbar-thumb {
+  background: #27272a;
+  border-radius: 9999px;
+}
+
+.quarry-scroll::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
+}
+
+/* React Flow Dark Theme Overrides */
+.react-flow__controls {
+  background: #111113 !important;
+  border: 1px solid #27272a !important;
+  border-radius: 8px !important;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5) !important;
+}
+
+.react-flow__controls-button {
+  background: #111113 !important;
+  border-bottom: 1px solid #27272a !important;
+  color: #a1a1aa !important;
+  fill: #a1a1aa !important;
+  width: 30px !important;
+  height: 30px !important;
+}
+
+.react-flow__controls-button:hover {
+  background: #18181b !important;
+  color: #fafafa !important;
+  fill: #fafafa !important;
+}
+
+.react-flow__controls-button:last-child {
+  border-bottom: none !important;
+}
+
+.react-flow__minimap {
+  background: #111113 !important;
+  border: 1px solid #27272a !important;
+  border-radius: 8px !important;
+  overflow: hidden;
+}
+
+.react-flow__attribution {
+  background: rgba(17, 17, 19, 0.75) !important;
+  color: #71717a !important;
+  border-top-left-radius: 6px;
+  padding: 2px 6px !important;
+}
+
+.react-flow__attribution a {
+  color: #71717a !important;
+}
+
+@keyframes quarry-dash {
+  from {
+    stroke-dashoffset: 20;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes critical-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.45), 0 0 18px rgba(244, 63, 94, 0.18);
+  }
+  50% {
+    box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.8), 0 0 26px rgba(244, 63, 94, 0.3);
+  }
+}
+
+.node-critical-pulse {
+  animation: critical-pulse 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .node-critical-pulse {
+    animation: none;
+  }
+  .react-flow__edge-path {
+    animation: none !important;
+  }
 }
