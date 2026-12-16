@@ -51,7 +51,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open [http://localhost:3000](http://localhost:3000) for the landing page, or jump straight into [http://localhost:3000/studio](http://localhost:3000/studio) (or `/studio?preset=saas` for the 10M-row SaaS demo).
 
 ### Optional LLM Query Parsing
 

@@ -1,5 +1,5 @@
-import { QuarryWorkspace } from "@/components/QuarryWorkspace";
+import { LandingPage } from "@/components/LandingPage";
 
 export default function HomePage() {
-  return <QuarryWorkspace />;
+  return <LandingPage />;
 }

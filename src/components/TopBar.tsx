@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Code2, Download, PanelRightClose, PanelRightOpen, Database } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { PresetSchema } from "@/types/schema";
@@ -40,8 +41,12 @@ export function TopBar({
     <header className="h-[52px] shrink-0 bg-[#111113] border-b border-[#27272A] px-3 sm:px-4 flex items-center justify-between gap-2 z-30">
       {/* Left: Brand & Preset Selector */}
       <div className="flex items-center gap-3 min-w-0">
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="w-7 h-7 rounded-md bg-[#18181D] border border-[#27272A] flex items-center justify-center">
+        <Link
+          href="/"
+          aria-label="Back to Quarry home"
+          className="flex items-center gap-2 shrink-0 group rounded-md focus-visible:outline-none"
+        >
+          <div className="w-7 h-7 rounded-md bg-[#18181D] border border-[#27272A] group-hover:border-[#3F3F46] flex items-center justify-center transition-colors">
             <svg
               width="16"
               height="16"
@@ -54,10 +59,10 @@ export function TopBar({
               <path d="M7 4.5H11.5V9" stroke="#A1A1AA" strokeWidth="1.3" strokeLinecap="round" />
             </svg>
           </div>
-          <h1 className="text-sm font-semibold tracking-tight text-[#FAFAFA]">
+          <span className="text-sm font-semibold tracking-tight text-[#FAFAFA] group-hover:text-white transition-colors">
             Quarry
-          </h1>
-        </div>
+          </span>
+        </Link>
 
         <div className="h-4 w-px bg-[#27272A] hidden sm:block" aria-hidden="true" />
 

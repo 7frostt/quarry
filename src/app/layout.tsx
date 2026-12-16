@@ -28,9 +28,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${jetbrainsMono.variable} dark h-full`}
+      className={`${inter.variable} ${jetbrainsMono.variable} dark scroll-smooth`}
     >
-      <body className="h-full overflow-hidden bg-[#09090B] text-[#FAFAFA] font-sans antialiased selection:bg-[#6366F1]/30 selection:text-white">
+      <body className="min-h-screen overflow-x-hidden bg-[#050505] text-[#FAFAFA] font-sans antialiased selection:bg-[#6366F1]/30 selection:text-white">
         {children}
       </body>
     </html>

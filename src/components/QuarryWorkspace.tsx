@@ -21,23 +21,47 @@ import type {
   WorkloadProfile,
 } from "@/types/schema";
 
-function buildInitialSchema(): SchemaModel {
-  const first = PRESET_SCHEMAS[0];
-  const parsed = parseSchema(first.sql, first.dialect, first.label);
+function resolvePreset(presetId?: string) {
+  if (!presetId) return PRESET_SCHEMAS[0];
+  const lower = presetId.toLowerCase();
+  const aliasMap: Record<string, string> = {
+    saas: "multi-tenant-saas",
+    ecommerce: "ecommerce-orders",
+    social: "high-write-social-feed",
+  };
+  const targetId = aliasMap[lower] ?? lower;
+  return PRESET_SCHEMAS.find((p) => p.id === targetId) ?? PRESET_SCHEMAS[0];
+}
+
+function buildInitialSchema(presetId?: string): SchemaModel {
+  const preset = resolvePreset(presetId);
+  const parsed = parseSchema(preset.sql, preset.dialect, preset.label);
   if (!parsed.schema) {
     throw new Error("Failed to parse default preset schema.");
   }
   return parsed.schema;
 }
 
-export function QuarryWorkspace() {
-  const initialSchema = useMemo(() => buildInitialSchema(), []);
+interface QuarryWorkspaceProps {
+  initialPresetId?: string;
+  initialBaseScale?: number;
+}
 
-  const [activePresetId, setActivePresetId] = useState<string>(PRESET_SCHEMAS[0].id);
+export function QuarryWorkspace({
+  initialPresetId,
+  initialBaseScale = 1_000_000,
+}: QuarryWorkspaceProps) {
+  const resolvedPreset = useMemo(() => resolvePreset(initialPresetId), [initialPresetId]);
+  const initialSchema = useMemo(
+    () => buildInitialSchema(resolvedPreset.id),
+    [resolvedPreset.id]
+  );
+
+  const [activePresetId, setActivePresetId] = useState<string>(resolvedPreset.id);
   const [isCustomSchema, setIsCustomSchema] = useState<boolean>(false);
   const [schema, setSchema] = useState<SchemaModel>(initialSchema);
 
-  const [baseRowScale, setBaseRowScale] = useState<number>(1_000_000);
+  const [baseRowScale, setBaseRowScale] = useState<number>(initialBaseScale);
   const [workload, setWorkload] = useState<WorkloadProfile>("balanced");
   const [appliedFixIds, setAppliedFixIds] = useState<Set<string>>(() => new Set());
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
