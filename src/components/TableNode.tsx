@@ -11,37 +11,44 @@ export interface TableNodeData extends Record<string, unknown> {
   metrics: TableMetrics;
   isSelected: boolean;
   isHighlightedByQuery: boolean;
+  isHoveredFromInspector: boolean;
   layoutDirection: "LR" | "TB";
 }
 
 function TableNodeComponent({ data }: NodeProps) {
-  const { table, metrics, isSelected, isHighlightedByQuery } =
-    data as TableNodeData;
+  const {
+    table,
+    metrics,
+    isSelected,
+    isHighlightedByQuery,
+    isHoveredFromInspector,
+  } = data as TableNodeData;
 
   const colors = getHealthColors(metrics.status);
   const indexedSet = new Set(metrics.indexedColumnSet.map((c) => c.toLowerCase()));
   const sourcePos = Position.Right;
   const targetPos = Position.Left;
 
-  const borderClass = isSelected
-    ? "border-[#6366F1] ring-2 ring-[#6366F1]/40"
-    : isHighlightedByQuery
-      ? "border-[#06B6D4] ring-2 ring-[#06B6D4]/35"
-      : metrics.status === "critical"
-        ? "border-[#F43F5E]/75 node-critical-pulse"
-        : metrics.status === "warning"
-          ? "border-[#F59E0B]/70"
-          : "border-[#27272A] hover:border-[#3F3F46]";
+  const borderClass =
+    isSelected || isHoveredFromInspector
+      ? "border-white/65 ring-2 ring-white/15"
+      : isHighlightedByQuery
+        ? "border-white/50 ring-2 ring-white/15"
+        : metrics.status === "critical"
+          ? "border-[#F43F5E]/70 node-critical-pulse"
+          : metrics.status === "warning"
+            ? "border-[#F59E0B]/65"
+            : "border-white/[0.09] hover:border-white/25";
 
   return (
     <div
       className={cn(
-        "w-[300px] rounded-lg bg-[#111113] border transition-colors duration-200 select-none overflow-hidden shadow-[0_10px_30px_rgba(0,0,0,0.65)]",
+        "w-[300px] rounded-xl bg-[#0B0B0E]/92 backdrop-blur-md border transition-colors duration-200 select-none overflow-hidden shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_16px_38px_rgba(0,0,0,0.75)]",
         borderClass
       )}
     >
       {/* Table Header */}
-      <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-[#16161A] border-b border-[#27272A]">
+      <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-white/[0.03] border-b border-white/[0.07]">
         <div className="flex items-center gap-2 min-w-0">
           <Table2 className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0" aria-hidden="true" />
           <span className="font-mono text-[13px] font-semibold text-[#FAFAFA] truncate">
@@ -51,14 +58,14 @@ function TableNodeComponent({ data }: NodeProps) {
 
         <div className="flex items-center gap-1.5 shrink-0">
           <span
-            className="font-mono text-[11px] tabular-nums text-[#A1A1AA] bg-[#09090B] border border-[#27272A] px-1.5 py-0.5 rounded"
+            className="font-mono text-[10.5px] tabular-nums text-[#A1A1AA] bg-[#050507] border border-white/[0.08] px-1.5 py-0.5 rounded"
             title={`${metrics.estimatedRows.toLocaleString("en-US")} estimated rows`}
           >
-            {formatRowCount(metrics.estimatedRows)} rows
+            {formatRowCount(metrics.estimatedRows)}
           </span>
           <span
             className={cn(
-              "font-mono text-[11px] font-medium tabular-nums px-1.5 py-0.5 rounded border",
+              "font-mono text-[10.5px] font-medium tabular-nums px-1.5 py-0.5 rounded border whitespace-nowrap",
               colors.pill
             )}
           >
@@ -68,7 +75,7 @@ function TableNodeComponent({ data }: NodeProps) {
       </div>
 
       {/* Column List */}
-      <div className="divide-y divide-[#1D1D21]">
+      <div className="divide-y divide-white/[0.05]">
         {table.columns.map((col) => {
           const isIndexed = indexedSet.has(col.name.toLowerCase());
           const handleTargetId = `${table.name}.${col.name}-target`;
@@ -77,13 +84,13 @@ function TableNodeComponent({ data }: NodeProps) {
           return (
             <div
               key={col.name}
-              className="relative flex items-center justify-between gap-2 px-3 h-[28px] text-xs hover:bg-[#18181D] transition-colors"
+              className="relative flex items-center justify-between gap-2 px-3 h-[28px] text-xs hover:bg-white/[0.03] transition-colors"
             >
               <Handle
                 type="target"
                 position={targetPos}
                 id={handleTargetId}
-                className="!w-2 !h-2 !bg-[#3F3F46] !border-[#09090B] !-left-[5px] opacity-70"
+                className="!w-2 !h-2 !bg-[#52525B] !border-[#050507] !-left-[5px] opacity-80"
               />
 
               <div className="flex items-center gap-1.5 min-w-0">
@@ -120,12 +127,12 @@ function TableNodeComponent({ data }: NodeProps) {
                   </span>
                 )}
                 {col.isForeignKey && (
-                  <span className="font-mono text-[9px] font-semibold px-1 py-px rounded bg-[#6366F1]/15 text-[#A5B4FC] border border-[#6366F1]/30">
+                  <span className="font-mono text-[9px] font-semibold px-1 py-px rounded bg-white/[0.07] text-[#D4D4D8] border border-white/[0.12]">
                     FK
                   </span>
                 )}
                 {col.isUnique && !col.isPrimaryKey && (
-                  <span className="font-mono text-[9px] font-semibold px-1 py-px rounded bg-[#06B6D4]/15 text-[#67E8F9] border border-[#06B6D4]/30">
+                  <span className="font-mono text-[9px] font-semibold px-1 py-px rounded bg-white/[0.07] text-[#FAFAFA] border border-white/[0.14]">
                     UNIQ
                   </span>
                 )}
@@ -140,7 +147,7 @@ function TableNodeComponent({ data }: NodeProps) {
                 type="source"
                 position={sourcePos}
                 id={handleSourceId}
-                className="!w-2 !h-2 !bg-[#3F3F46] !border-[#09090B] !-right-[5px] opacity-70"
+                className="!w-2 !h-2 !bg-[#52525B] !border-[#050507] !-right-[5px] opacity-80"
               />
             </div>
           );
@@ -148,7 +155,7 @@ function TableNodeComponent({ data }: NodeProps) {
       </div>
 
       {/* Footer Status Bar */}
-      <div className="flex items-center justify-between px-3 py-1.5 bg-[#0D0D10] border-t border-[#27272A] text-[10.5px]">
+      <div className="flex items-center justify-between px-3 py-1.5 bg-[#070709] border-t border-white/[0.06] text-[10.5px]">
         <span className="font-mono text-[#71717A] tabular-nums">
           {metrics.indexCount} {metrics.indexCount === 1 ? "index" : "indexes"} · {table.avgRowBytes}B/row
         </span>

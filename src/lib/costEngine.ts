@@ -469,17 +469,18 @@ export function runSimulation(
     rawIssues.push(...detectTableIssues(table, schema, baseRowScale, workload));
   }
 
-  // Mark applied state
+  // Mark applied state while keeping stable severity/impact order so cards never jump while scrolling
   const issues = rawIssues
     .map((issue) => ({
       ...issue,
       isApplied: appliedFixIds.has(issue.id),
     }))
     .sort((a, b) => {
-      if (a.isApplied !== b.isApplied) return a.isApplied ? 1 : -1;
       const sevDiff = severityRank(a.severity) - severityRank(b.severity);
       if (sevDiff !== 0) return sevDiff;
-      return b.beforeMs - a.beforeMs;
+      const latDiff = b.beforeMs - a.beforeMs;
+      if (latDiff !== 0) return latDiff;
+      return a.id.localeCompare(b.id);
     });
 
   const appliedIssues = issues.filter((i) => i.isApplied);

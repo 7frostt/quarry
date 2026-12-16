@@ -44,11 +44,11 @@ export function SchemaEditorModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[780px] max-h-[88vh] bg-[#111113] border border-[#27272A] rounded-xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden">
+      <div className="w-full max-w-[780px] max-h-[88vh] bg-[#0B0B0E]/95 backdrop-blur-xl border border-white/[0.09] rounded-xl shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_24px_64px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#27272A] bg-[#141417]">
+        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/[0.08] bg-white/[0.02]">
           <div className="flex items-center gap-2">
-            <FileCode2 className="w-4 h-4 text-[#6366F1]" aria-hidden="true" />
+            <FileCode2 className="w-4 h-4 text-[#FAFAFA]" aria-hidden="true" />
             <h2 id="schema-editor-title" className="text-sm font-semibold text-[#FAFAFA]">
               Edit Schema (PostgreSQL DDL or Prisma)
             </h2>
@@ -121,7 +121,7 @@ export function SchemaEditorModal({
             onChange={(e) => setSource(e.target.value)}
             spellCheck={false}
             placeholder="Paste PostgreSQL CREATE TABLE / CREATE INDEX statements or Prisma model blocks..."
-            className="flex-1 w-full rounded-lg bg-[#09090B] border border-[#27272A] focus:border-[#6366F1] focus:outline-none p-3 font-mono text-xs leading-relaxed text-[#FAFAFA] resize-none quarry-scroll"
+            className="flex-1 w-full rounded-lg bg-[#050507] border border-white/[0.09] focus:border-white/35 focus:outline-none p-3 font-mono text-xs leading-relaxed text-[#FAFAFA] resize-none"
           />
 
           {/* Inline Validation Errors / Warnings */}
@@ -168,7 +168,7 @@ export function SchemaEditorModal({
                 onClose();
               }
             }}
-            className="h-8 px-4 rounded-md bg-[#6366F1] hover:bg-[#5558E6] disabled:opacity-40 text-white text-xs font-medium transition-colors"
+            className="h-8 px-4 rounded-md bg-white hover:bg-zinc-200 disabled:opacity-40 text-[#050505] text-xs font-semibold transition-colors"
           >
             Parse &amp; Visualize
           </button>

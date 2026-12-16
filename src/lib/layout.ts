@@ -19,8 +19,8 @@ export function computeDagreLayout(
   graph.setDefaultEdgeLabel(() => ({}));
   graph.setGraph({
     rankdir: direction,
-    nodesep: direction === "LR" ? 72 : 96,
-    ranksep: direction === "LR" ? 150 : 110,
+    nodesep: direction === "LR" ? 84 : 100,
+    ranksep: direction === "LR" ? 136 : 120,
     marginx: 48,
     marginy: 48,
   });

@@ -89,6 +89,6 @@ export function getSeverityColors(severity: Severity) {
       return "bg-[#F59E0B]/15 text-[#FBBF24] border-[#F59E0B]/35";
     case "medium":
     default:
-      return "bg-[#6366F1]/15 text-[#A5B4FC] border-[#6366F1]/35";
+      return "bg-white/[0.07] text-[#D4D4D8] border-white/[0.14]";
   }
 }

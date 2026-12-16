@@ -70,8 +70,8 @@ export function MigrationExportModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[740px] max-h-[86vh] bg-[#111113] border border-[#27272A] rounded-xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#27272A] bg-[#141417]">
+      <div className="w-full max-w-[740px] max-h-[86vh] bg-[#0B0B0E]/95 backdrop-blur-xl border border-white/[0.09] rounded-xl shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_24px_64px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/[0.08] bg-white/[0.02]">
           <div className="flex items-center gap-2">
             <FileCode className="w-4 h-4 text-[#10B981]" aria-hidden="true" />
             <h2 id="migration-export-title" className="text-sm font-semibold text-[#FAFAFA]">
@@ -102,7 +102,7 @@ export function MigrationExportModal({
                 <button
                   type="button"
                   onClick={onApplyAll}
-                  className="h-8 px-3.5 rounded-md bg-[#6366F1] hover:bg-[#5558E6] text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+                  className="h-8 px-3.5 rounded-md bg-white hover:bg-zinc-200 text-[#050505] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                 >
                   <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Apply All {simulation.issues.length} Fixes Now</span>
@@ -143,7 +143,7 @@ export function MigrationExportModal({
               type="button"
               disabled={!migrationSql}
               onClick={handleDownload}
-              className="h-8 px-3.5 rounded-md bg-[#6366F1] hover:bg-[#5558E6] disabled:opacity-40 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+              className="h-8 px-3.5 rounded-md bg-white hover:bg-zinc-200 disabled:opacity-40 text-[#050505] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Download .sql</span>

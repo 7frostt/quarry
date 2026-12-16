@@ -1,8 +1,17 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { motion } from "framer-motion";
-import { Code2, Download, PanelRightClose, PanelRightOpen, Database } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  Check,
+  ChevronDown,
+  Code2,
+  Database,
+  Download,
+  PanelRightClose,
+  PanelRightOpen,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { PresetSchema } from "@/types/schema";
 
@@ -10,6 +19,8 @@ interface TopBarProps {
   presets: PresetSchema[];
   activePresetId: string;
   isCustomSchema: boolean;
+  tableCount: number;
+  presetTableCounts: Record<string, number>;
   onSelectPreset: (presetId: string) => void;
   onOpenEditor: () => void;
   onOpenExport: () => void;
@@ -23,6 +34,8 @@ export function TopBar({
   presets,
   activePresetId,
   isCustomSchema,
+  tableCount,
+  presetTableCounts,
   onSelectPreset,
   onOpenEditor,
   onOpenExport,
@@ -31,31 +44,61 @@ export function TopBar({
   isInspectorOpen,
   onToggleInspector,
 }: TopBarProps) {
-  const scoreColor =
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setIsMenuOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsMenuOpen(false);
+    };
+    window.addEventListener("mousedown", handleOutside);
+    window.addEventListener("keydown", handleEscape);
+    return () => {
+      window.removeEventListener("mousedown", handleOutside);
+      window.removeEventListener("keydown", handleEscape);
+    };
+  }, [isMenuOpen]);
+
+  const activePreset = presets.find((p) => p.id === activePresetId) ?? presets[0];
+  const activeLabel = isCustomSchema ? "Custom Schema" : activePreset.label;
+
+  const healthMeta =
     healthScore >= 80
-      ? "text-[#10B981] border-[#10B981]/35 bg-[#10B981]/10"
+      ? {
+          text: "text-[#34D399]",
+          bar: "bg-[#10B981]",
+          border: "border-[#10B981]/30 bg-[#10B981]/[0.08]",
+        }
       : healthScore >= 50
-        ? "text-[#F59E0B] border-[#F59E0B]/35 bg-[#F59E0B]/10"
-        : "text-[#F43F5E] border-[#F43F5E]/35 bg-[#F43F5E]/10";
+        ? {
+            text: "text-[#FBBF24]",
+            bar: "bg-[#F59E0B]",
+            border: "border-[#F59E0B]/30 bg-[#F59E0B]/[0.08]",
+          }
+        : {
+            text: "text-[#FB7185]",
+            bar: "bg-[#F43F5E]",
+            border: "border-[#F43F5E]/30 bg-[#F43F5E]/[0.08]",
+          };
 
   return (
-    <header className="h-[52px] shrink-0 bg-[#0B0B0E]/95 backdrop-blur-md border-b border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] px-3 sm:px-4 flex items-center justify-between gap-2 z-30">
-      {/* Left: Brand & Preset Selector */}
+    <header className="h-14 shrink-0 bg-[#0B0B0E]/85 backdrop-blur-xl border-b border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] px-3 sm:px-4 flex items-center justify-between gap-2 z-30">
+      {/* Left: Brand & Custom Animated Preset Switcher */}
       <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
         <Link
           href="/"
           aria-label="Back to Quarry home"
           className="flex items-center gap-2 shrink-0 group rounded-md focus-visible:outline-none"
         >
-          <div className="w-7 h-7 rounded-md bg-[#18181D] border border-[#27272A] group-hover:border-[#3F3F46] flex items-center justify-center transition-colors">
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 16 16"
-              fill="none"
-              aria-hidden="true"
-            >
-              <rect x="2" y="2" width="5" height="5" rx="1" stroke="#6366F1" strokeWidth="1.5" />
+          <div className="w-7 h-7 rounded-md bg-white/[0.04] border border-white/[0.1] group-hover:border-white/25 flex items-center justify-center transition-colors">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="2" y="2" width="5" height="5" rx="1" stroke="#FAFAFA" strokeWidth="1.5" />
               <rect x="9" y="9" width="5" height="5" rx="1" stroke="#10B981" strokeWidth="1.5" />
               <path d="M7 4.5H11.5V9" stroke="#A1A1AA" strokeWidth="1.3" strokeLinecap="round" />
             </svg>
@@ -65,45 +108,100 @@ export function TopBar({
           </span>
         </Link>
 
-        <div className="h-4 w-px bg-[#27272A] hidden sm:block" aria-hidden="true" />
+        <div className="h-4 w-px bg-white/[0.1] hidden sm:block" aria-hidden="true" />
 
-        <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial">
-          <Database className="w-3.5 h-3.5 text-[#71717A] shrink-0 hidden md:block" aria-hidden="true" />
-          <label htmlFor="preset-selector" className="sr-only">
-            Select schema preset
-          </label>
-          <select
-            id="preset-selector"
-            value={isCustomSchema ? "__custom__" : activePresetId}
-            onChange={(e) => {
-              if (e.target.value !== "__custom__") {
-                onSelectPreset(e.target.value);
-              }
-            }}
-            className="h-8 w-full max-w-[130px] sm:w-auto sm:max-w-[230px] rounded-md bg-[#18181C] border border-[#27272A] hover:border-[#3F3F46] px-2 sm:px-2.5 text-xs font-medium text-[#FAFAFA] truncate transition-colors"
+        {/* Custom Glass Preset Dropdown */}
+        <div ref={menuRef} className="relative min-w-0">
+          <button
+            type="button"
+            aria-haspopup="listbox"
+            aria-expanded={isMenuOpen}
+            onClick={() => setIsMenuOpen((prev) => !prev)}
+            className="h-8 max-w-[155px] sm:max-w-[260px] rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.09] hover:border-white/20 px-2.5 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-2 transition-colors"
           >
-            {presets.map((preset) => (
-              <option key={preset.id} value={preset.id} className="bg-[#111113] text-[#FAFAFA]">
-                {preset.label}
-              </option>
-            ))}
-            {isCustomSchema && (
-              <option value="__custom__" className="bg-[#111113] text-[#A5B4FC]">
-                Custom Schema
-              </option>
+            <Database className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0 hidden sm:block" aria-hidden="true" />
+            <span className="truncate">{activeLabel}</span>
+            <span className="hidden md:inline font-mono text-[10px] tabular-nums text-[#71717A] px-1.5 py-px rounded bg-white/[0.05] border border-white/[0.07] shrink-0">
+              {tableCount}t
+            </span>
+            <ChevronDown
+              className={cn(
+                "w-3.5 h-3.5 text-[#71717A] shrink-0 transition-transform duration-150",
+                isMenuOpen && "rotate-180 text-[#FAFAFA]"
+              )}
+              aria-hidden="true"
+            />
+          </button>
+
+          <AnimatePresence>
+            {isMenuOpen && (
+              <motion.div
+                role="listbox"
+                aria-label="Schema presets"
+                initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                className="absolute left-0 mt-2 w-[290px] sm:w-[320px] rounded-xl bg-[#0B0B0E]/95 backdrop-blur-xl border border-white/[0.1] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_20px_50px_rgba(0,0,0,0.85)] p-1.5 z-50"
+              >
+                <div className="px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Schema Presets
+                </div>
+                <div className="space-y-0.5">
+                  {presets.map((preset) => {
+                    const isActive = !isCustomSchema && preset.id === activePresetId;
+                    const count = presetTableCounts[preset.id] ?? 5;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isActive}
+                        onClick={() => {
+                          setIsMenuOpen(false);
+                          onSelectPreset(preset.id);
+                        }}
+                        className={cn(
+                          "w-full text-left rounded-lg px-2.5 py-2 transition-colors flex items-start justify-between gap-2",
+                          isActive
+                            ? "bg-white/[0.09] text-[#FAFAFA]"
+                            : "hover:bg-white/[0.05] text-[#D4D4D8]"
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-medium truncate">
+                              {preset.label}
+                            </span>
+                            <span className="font-mono text-[10px] tabular-nums text-[#71717A] px-1.5 py-px rounded bg-white/[0.05]">
+                              {count} tables
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#71717A] truncate mt-0.5">
+                            {preset.subtitle}
+                          </p>
+                        </div>
+                        {isActive && (
+                          <Check className="w-3.5 h-3.5 text-[#10B981] shrink-0 mt-0.5" aria-hidden="true" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
             )}
-          </select>
+          </AnimatePresence>
         </div>
       </div>
 
-      {/* Right: Actions & Global Health Score */}
+      {/* Right: Monochrome Actions & Health Micro Progress Meter */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <motion.button
           type="button"
           whileTap={{ scale: 0.96 }}
           onClick={onOpenEditor}
           aria-label="Edit Schema"
-          className="h-8 px-2 sm:px-3 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/20 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 transition-colors"
+          className="h-8 px-2 sm:px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/20 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 transition-colors"
         >
           <Code2 className="w-3.5 h-3.5 text-[#A1A1AA]" aria-hidden="true" />
           <span className="hidden sm:inline">Edit Schema</span>
@@ -114,29 +212,36 @@ export function TopBar({
           whileTap={{ scale: 0.96 }}
           onClick={onOpenExport}
           aria-label="Export Migration SQL"
-          className="h-8 px-2 sm:px-3 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/20 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 transition-colors"
+          className="h-8 px-2 sm:px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/20 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 transition-colors"
         >
           <Download className="w-3.5 h-3.5 text-[#A1A1AA]" aria-hidden="true" />
-          <span className="hidden md:inline">Export Migration SQL</span>
+          <span className="hidden md:inline">Export SQL</span>
           <span className="hidden sm:inline md:hidden">Export</span>
           {appliedCount > 0 && (
-            <span className="font-mono text-[10px] tabular-nums px-1.5 py-px rounded bg-[#6366F1]/20 text-[#A5B4FC] border border-[#6366F1]/40">
+            <span className="font-mono text-[10px] tabular-nums px-1.5 py-px rounded bg-white/[0.12] text-[#FAFAFA] border border-white/[0.14]">
               {appliedCount}
             </span>
           )}
         </motion.button>
 
+        {/* Micro Progress Bar Health Badge */}
         <div
           className={cn(
-            "h-8 px-2 sm:px-2.5 rounded-md border inline-flex items-center gap-1.5 whitespace-nowrap",
-            scoreColor
+            "h-8 px-2 sm:px-2.5 rounded-lg border inline-flex items-center gap-2 whitespace-nowrap transition-colors",
+            healthMeta.border
           )}
-          title="Live Schema Health Score (0-100)"
+          title={`Schema Health Score: ${healthScore}/100`}
         >
           <span className="text-[11px] font-medium text-[#A1A1AA] hidden lg:inline">
             Health
           </span>
-          <span className="font-mono text-xs font-semibold tabular-nums">
+          <div className="hidden sm:block w-10 h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+            <div
+              style={{ width: `${Math.max(4, healthScore)}%` }}
+              className={cn("h-full rounded-full transition-all duration-300", healthMeta.bar)}
+            />
+          </div>
+          <span className={cn("font-mono text-xs font-semibold tabular-nums", healthMeta.text)}>
             {healthScore}/100
           </span>
         </div>
@@ -146,7 +251,7 @@ export function TopBar({
           onClick={onToggleInspector}
           aria-expanded={isInspectorOpen}
           aria-label={isInspectorOpen ? "Collapse inspector panel" : "Expand inspector panel"}
-          className="h-8 w-8 rounded-md bg-[#18181C] hover:bg-[#222228] border border-[#27272A] hover:border-[#3F3F46] text-[#A1A1AA] hover:text-[#FAFAFA] inline-flex items-center justify-center transition-colors"
+          className="h-8 w-8 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/20 text-[#A1A1AA] hover:text-[#FAFAFA] inline-flex items-center justify-center transition-colors"
         >
           {isInspectorOpen ? (
             <PanelRightClose className="w-4 h-4" aria-hidden="true" />

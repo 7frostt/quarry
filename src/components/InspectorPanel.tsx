@@ -3,14 +3,14 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   Copy,
+  Database,
   RotateCcw,
   Wrench,
   X,
-  AlertTriangle,
-  Database,
 } from "lucide-react";
 import {
   cn,
@@ -20,6 +20,7 @@ import {
   getHealthColors,
   getSeverityColors,
 } from "@/lib/utils";
+import { RollingNumber } from "@/components/ui/RollingNumber";
 import type { BottleneckIssue, SchemaModel, SimulationResult } from "@/types/schema";
 
 interface InspectorPanelProps {
@@ -29,10 +30,14 @@ interface InspectorPanelProps {
   simulation: SimulationResult;
   selectedTable: string | null;
   onSelectTable: (tableName: string | null) => void;
+  onFocusTable: (tableName: string) => void;
+  onHoverIssue: (tableName: string | null, edgeId: string | null) => void;
   onToggleFix: (issueId: string) => void;
   onApplyAll: () => void;
   onRevertAll: () => void;
 }
+
+type SeverityFilter = "all" | "critical" | "warning";
 
 export function InspectorPanel({
   isOpen,
@@ -41,19 +46,29 @@ export function InspectorPanel({
   simulation,
   selectedTable,
   onSelectTable,
+  onFocusTable,
+  onHoverIssue,
   onToggleFix,
   onApplyAll,
   onRevertAll,
 }: InspectorPanelProps) {
   const [activeTab, setActiveTab] = useState<"bottlenecks" | "table">("bottlenecks");
+  const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
   const activeIssues = simulation.issues.filter((i) => !i.isApplied);
-  const filteredIssues = selectedTable
+
+  const tableScopedIssues = selectedTable
     ? simulation.issues.filter((i) => i.table === selectedTable)
     : simulation.issues;
+
+  const filteredIssues = tableScopedIssues.filter((issue) => {
+    if (severityFilter === "critical") return issue.severity === "critical";
+    if (severityFilter === "warning") return issue.severity !== "critical";
+    return true;
+  });
 
   const selectedTableDef = selectedTable
     ? schema.tables.find((t) => t.name === selectedTable) ?? null
@@ -87,19 +102,21 @@ export function InspectorPanel({
   return (
     <aside
       aria-label="Bottleneck and table inspector"
-      className="fixed inset-y-[52px] right-0 z-30 w-full sm:w-[380px] lg:static lg:inset-auto lg:w-[380px] shrink-0 bg-[#0B0B0E] border-l border-white/[0.08] flex flex-col h-full overflow-hidden"
+      className="fixed inset-y-14 right-0 z-30 w-full sm:w-[392px] lg:static lg:inset-auto lg:w-[392px] shrink-0 bg-[#0B0B0E]/95 backdrop-blur-xl border-l border-white/[0.08] flex flex-col h-full overflow-hidden"
     >
-      {/* Inspector Summary Header */}
-      <div className="p-3.5 border-b border-white/[0.08] bg-[#0F0F13] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] space-y-3 shrink-0">
+      {/* Sleek Telemetry Header */}
+      <div className="p-3.5 border-b border-white/[0.08] bg-white/[0.02] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] space-y-3 shrink-0">
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <div className="text-[11px] font-medium text-[#71717A] uppercase tracking-wider">
+          <div className="min-w-0">
+            <div className="text-[10.5px] font-mono text-[#71717A] uppercase tracking-wider">
               Total Simulated Latency
             </div>
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-0.5">
-              <span className="font-mono text-lg font-semibold tabular-nums text-[#FAFAFA] whitespace-nowrap">
-                {formatLatency(simulation.totalLatencyMs)}
-              </span>
+              <RollingNumber
+                value={simulation.totalLatencyMs}
+                format={formatLatency}
+                className="font-mono text-lg font-semibold tabular-nums text-[#FAFAFA] whitespace-nowrap"
+              />
               {simulation.appliedCount > 0 && totalSavedPct > 0 && (
                 <span className="font-mono text-[11px] font-medium tabular-nums text-[#34D399] whitespace-nowrap">
                   -{totalSavedPct}% vs baseline
@@ -108,24 +125,25 @@ export function InspectorPanel({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             {simulation.appliedCount > 0 && (
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.96 }}
                 onClick={onRevertAll}
                 title="Revert all applied virtual fixes"
-                className="h-8 px-2.5 rounded-md bg-[#18181C] hover:bg-[#222228] border border-[#27272A] text-xs font-medium text-[#A1A1AA] hover:text-[#FAFAFA] inline-flex items-center gap-1 transition-colors"
+                className="h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-[#A1A1AA] hover:text-[#FAFAFA] inline-flex items-center gap-1 transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Reset</span>
-              </button>
+              </motion.button>
             )}
             <motion.button
               type="button"
-              whileTap={{ scale: 0.96 }}
+              whileTap={{ scale: 0.97 }}
               onClick={onApplyAll}
               disabled={activeIssues.length === 0}
-              className="h-8 px-3 rounded-md bg-[#6366F1] hover:bg-[#5558E6] disabled:opacity-40 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+              className="h-8 px-3 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-40 text-[#050505] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
             >
               <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
               <span>
@@ -138,22 +156,26 @@ export function InspectorPanel({
               type="button"
               onClick={onCloseMobile}
               aria-label="Close inspector"
-              className="lg:hidden h-8 w-8 rounded-md bg-[#18181C] border border-[#27272A] text-[#A1A1AA] hover:text-[#FAFAFA] inline-flex items-center justify-center"
+              className="lg:hidden h-8 w-8 rounded-lg bg-white/[0.04] border border-white/[0.08] text-[#A1A1AA] hover:text-[#FAFAFA] inline-flex items-center justify-center"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* Tabs */}
-        <div role="tablist" aria-label="Inspector views" className="grid grid-cols-2 gap-1 p-0.5 rounded-md bg-[#050507] border border-white/[0.08]">
+        {/* Spring Tab Switcher */}
+        <div
+          role="tablist"
+          aria-label="Inspector views"
+          className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#050507] border border-white/[0.08]"
+        >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === "bottlenecks"}
             onClick={() => setActiveTab("bottlenecks")}
             className={cn(
-              "relative py-1.5 px-2 rounded text-xs font-medium transition-colors flex items-center justify-center gap-1.5",
+              "relative py-1.5 px-2 rounded-md text-xs font-medium transition-colors flex items-center justify-center gap-1.5",
               activeTab === "bottlenecks"
                 ? "text-[#FAFAFA]"
                 : "text-[#71717A] hover:text-[#D4D4D8]"
@@ -163,7 +185,7 @@ export function InspectorPanel({
               <motion.span
                 layoutId="inspector-tab-pill"
                 transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                className="absolute inset-0 rounded bg-white/[0.09] border border-white/[0.08]"
+                className="absolute inset-0 rounded-md bg-white/[0.1] border border-white/[0.1]"
               />
             )}
             <span className="relative z-10">Bottlenecks</span>
@@ -171,13 +193,14 @@ export function InspectorPanel({
               {activeIssues.length}
             </span>
           </button>
+
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === "table"}
             onClick={() => setActiveTab("table")}
             className={cn(
-              "relative py-1.5 px-2 rounded text-xs font-medium transition-colors flex items-center justify-center gap-1.5",
+              "relative py-1.5 px-2 rounded-md text-xs font-medium transition-colors flex items-center justify-center gap-1.5",
               activeTab === "table"
                 ? "text-[#FAFAFA]"
                 : "text-[#71717A] hover:text-[#D4D4D8]"
@@ -187,163 +210,228 @@ export function InspectorPanel({
               <motion.span
                 layoutId="inspector-tab-pill"
                 transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                className="absolute inset-0 rounded bg-white/[0.09] border border-white/[0.08]"
+                className="absolute inset-0 rounded-md bg-white/[0.1] border border-white/[0.1]"
               />
             )}
             <span className="relative z-10">Table Details</span>
             {selectedTable && (
-              <span className="relative z-10 font-mono text-[10px] text-[#A5B4FC] truncate max-w-[85px]">
+              <span className="relative z-10 font-mono text-[10px] text-[#E4E4E7] truncate max-w-[85px]">
                 {selectedTable}
               </span>
             )}
           </button>
         </div>
+
+        {/* Severity Filter Pills (only when in Bottlenecks tab) */}
+        {activeTab === "bottlenecks" && (
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1" role="group" aria-label="Filter bottlenecks by severity">
+              {(
+                [
+                  { id: "all", label: "All" },
+                  { id: "critical", label: "Critical" },
+                  { id: "warning", label: "Warning" },
+                ] as const
+              ).map((pill) => {
+                const active = severityFilter === pill.id;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSeverityFilter(pill.id)}
+                    className={cn(
+                      "px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors border",
+                      active
+                        ? "bg-white/[0.12] text-[#FAFAFA] border-white/[0.16]"
+                        : "bg-transparent text-[#71717A] hover:text-[#D4D4D8] border-transparent hover:bg-white/[0.04]"
+                    )}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedTable && (
+              <button
+                type="button"
+                onClick={() => onSelectTable(null)}
+                className="font-mono text-[10.5px] text-[#D4D4D8] hover:text-white bg-white/[0.06] border border-white/[0.1] rounded-full px-2 py-0.5 truncate max-w-[140px]"
+                title="Clear table filter"
+              >
+                {selectedTable} ×
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto quarry-scroll p-3.5 space-y-3">
+      {/* Rock-Solid Scrollable List (Zero Framer Motion layout/transform animations on cards) */}
+      <div className="flex-1 overflow-y-auto overscroll-contain p-3 space-y-2.5">
         {activeTab === "bottlenecks" ? (
-          <>
-            {selectedTable && (
-              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-[#18181D] border border-[#27272A] text-xs">
-                <span className="text-[#A1A1AA]">
-                  Filtered to{" "}
-                  <strong className="font-mono text-[#FAFAFA]">{selectedTable}</strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onSelectTable(null)}
-                  className="text-[11px] font-medium text-[#A5B4FC] hover:text-white"
-                >
-                  Show all tables
-                </button>
+          filteredIssues.length === 0 ? (
+            <div className="rounded-xl border border-white/[0.08] bg-[#070709] p-5 text-center space-y-2">
+              <CheckCircle2 className="w-6 h-6 text-[#10B981] mx-auto" aria-hidden="true" />
+              <div className="text-sm font-medium text-[#FAFAFA]">
+                No matching bottlenecks
               </div>
-            )}
+              <p className="text-xs text-[#71717A]">
+                {selectedTable
+                  ? `${selectedTable} has no matching issues at ${formatRowCount(simulation.baseRowScale)} base rows.`
+                  : "All tables are cleanly indexed for the current filter and scale."}
+              </p>
+            </div>
+          ) : (
+            filteredIssues.map((issue) => {
+              const railColor = issue.isApplied
+                ? "bg-[#10B981]"
+                : issue.severity === "critical"
+                  ? "bg-[#F43F5E]"
+                  : "bg-[#F59E0B]";
 
-            {filteredIssues.length === 0 ? (
-              <div className="rounded-lg border border-[#27272A] bg-[#0D0D10] p-5 text-center space-y-2">
-                <CheckCircle2 className="w-6 h-6 text-[#10B981] mx-auto" aria-hidden="true" />
-                <div className="text-sm font-medium text-[#FAFAFA]">
-                  No bottlenecks detected
-                </div>
-                <p className="text-xs text-[#71717A]">
-                  {selectedTable
-                    ? `${selectedTable} has no active issues at ${formatRowCount(simulation.baseRowScale)} base rows.`
-                    : "All tables are cleanly indexed for the current scale and workload."}
-                </p>
-              </div>
-            ) : (
-              filteredIssues.map((issue) => (
+              return (
                 <div
                   key={issue.id}
+                  onMouseEnter={() => onHoverIssue(issue.table, issue.affectedEdgeId ?? null)}
+                  onMouseLeave={() => onHoverIssue(null, null)}
                   className={cn(
-                    "rounded-lg border p-3 space-y-2.5 transition-colors",
+                    "relative rounded-xl border overflow-hidden transition-colors duration-150",
                     issue.isApplied
-                      ? "bg-[#091510] border-[#10B981]/35"
-                      : "bg-[#151519] border-[#27272A]"
+                      ? "bg-[#081510]/90 border-[#10B981]/35 hover:border-[#10B981]/55"
+                      : "bg-white/[0.025] border-white/[0.08] hover:border-white/[0.18] hover:bg-white/[0.04]"
                   )}
                 >
-                  {/* Top row: severity + table */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span
-                          className={cn(
-                            "font-mono text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded border",
-                            issue.isApplied
-                              ? "bg-[#10B981]/15 text-[#34D399] border-[#10B981]/35"
-                              : getSeverityColors(issue.severity)
-                          )}
-                        >
-                          {issue.isApplied ? "Fixed" : issue.severity}
-                        </span>
+                  {/* 2px Semantic Severity Rail */}
+                  <div
+                    aria-hidden="true"
+                    className={cn("absolute left-0 top-0 bottom-0 w-[2.5px]", railColor)}
+                  />
+
+                  <div className="pl-3.5 pr-3 py-2.5 space-y-2">
+                    {/* Compact Header Row */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={cn(
+                              "font-mono text-[9.5px] font-semibold uppercase px-1.5 py-px rounded border",
+                              issue.isApplied
+                                ? "bg-[#10B981]/15 text-[#34D399] border-[#10B981]/35"
+                                : getSeverityColors(issue.severity)
+                            )}
+                          >
+                            {issue.isApplied ? "Fixed" : issue.severity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelectTable(issue.table);
+                              onFocusTable(issue.table);
+                            }}
+                            className="font-mono text-[10.5px] text-[#A1A1AA] hover:text-[#FAFAFA] bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] rounded px-1.5 py-px transition-colors truncate max-w-[190px]"
+                            title={`Focus ${issue.table} on canvas`}
+                          >
+                            {issue.table}.{issue.columns[0] ?? "id"}
+                          </button>
+                        </div>
+
                         <button
                           type="button"
                           onClick={() => {
                             onSelectTable(issue.table);
+                            onFocusTable(issue.table);
                           }}
-                          className="font-mono text-[11px] text-[#A1A1AA] hover:text-[#FAFAFA] underline-offset-2 hover:underline"
+                          className="block text-left text-xs font-semibold text-[#FAFAFA] hover:text-white leading-snug truncate w-full"
                         >
-                          {issue.table}
+                          {issue.title}
                         </button>
                       </div>
-                      <h3 className="text-xs font-semibold text-[#FAFAFA] leading-snug">
-                        {issue.title}
-                      </h3>
                     </div>
-                  </div>
 
-                  <p className="text-[11.5px] leading-relaxed text-[#A1A1AA]">
-                    {issue.explanation}
-                  </p>
+                    {/* Concise 2-line explanation */}
+                    <p className="text-[11px] leading-relaxed text-[#A1A1AA] line-clamp-2">
+                      {issue.explanation}
+                    </p>
 
-                  {/* Before -> After Latency Diff */}
-                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-[#09090B] border border-[#27272A] font-mono text-[11px] tabular-nums">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[#FB7185] line-through opacity-85">
-                        {formatLatency(issue.beforeMs)}
-                      </span>
-                      <span className="text-[#71717A]">-&gt;</span>
+                    {/* Compact Latency Delta Bar */}
+                    <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-[#050507] border border-white/[0.07] font-mono text-[10.5px] tabular-nums">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[#FB7185] line-through opacity-85">
+                          {formatLatency(issue.beforeMs)}
+                        </span>
+                        <span className="text-[#71717A]">-&gt;</span>
+                        <span className="text-[#34D399] font-semibold">
+                          {formatLatency(issue.afterMs)}
+                        </span>
+                      </div>
                       <span className="text-[#34D399] font-semibold">
-                        {formatLatency(issue.afterMs)}
+                        -{issue.reductionPct}%
                       </span>
                     </div>
-                    <span className="text-[#34D399] font-medium">
-                      -{issue.reductionPct}%
-                    </span>
-                  </div>
 
-                  {/* SQL Fix Snippet */}
-                  <div className="relative group">
-                    <pre className="font-mono text-[10.5px] leading-relaxed text-[#D4D4D8] bg-[#09090B] border border-[#27272A] rounded p-2 pr-8 overflow-x-auto">
-                      {issue.fixSql}
-                    </pre>
+                    {/* Non-Overlapping Wrapped SQL Code Box */}
+                    <div className="rounded-lg bg-[#050507] border border-white/[0.08] overflow-hidden">
+                      <div className="flex items-center justify-between px-2.5 py-1 bg-white/[0.025] border-b border-white/[0.06]">
+                        <span className="font-mono text-[9.5px] uppercase tracking-wider text-[#71717A]">
+                          Migration SQL
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopySql(issue)}
+                          aria-label={`Copy SQL fix for ${issue.title}`}
+                          className="h-5 px-1.5 rounded bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-[10px] font-mono text-[#D4D4D8] inline-flex items-center gap-1 transition-colors"
+                        >
+                          {copiedId === issue.id ? (
+                            <>
+                              <Check className="w-2.5 h-2.5 text-[#10B981]" aria-hidden="true" />
+                              <span className="text-[#34D399]">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-2.5 h-2.5 text-[#A1A1AA]" aria-hidden="true" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <code className="block px-2.5 py-1.5 font-mono text-[10.5px] leading-relaxed text-[#E4E4E7] whitespace-pre-wrap break-words">
+                        {issue.fixSql}
+                      </code>
+                    </div>
+
+                    {/* Apply / Undo Button */}
                     <button
                       type="button"
-                      onClick={() => handleCopySql(issue)}
-                      aria-label={`Copy SQL fix for ${issue.title}`}
-                      className="absolute top-1.5 right-1.5 h-6 w-6 rounded bg-[#18181C] hover:bg-[#27272A] border border-[#27272A] text-[#A1A1AA] hover:text-[#FAFAFA] inline-flex items-center justify-center transition-colors"
+                      onClick={() => onToggleFix(issue.id)}
+                      className={cn(
+                        "w-full h-7 rounded-lg text-[11.5px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors duration-150 border",
+                        issue.isApplied
+                          ? "bg-[#10B981]/15 hover:bg-[#10B981]/25 text-[#34D399] border-[#10B981]/40"
+                          : "bg-white/[0.07] hover:bg-white text-[#FAFAFA] hover:text-[#050505] border-white/[0.1] hover:border-white"
+                      )}
                     >
-                      {copiedId === issue.id ? (
-                        <Check className="w-3 h-3 text-[#10B981]" aria-hidden="true" />
+                      {issue.isApplied ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Applied · Undo</span>
+                        </>
                       ) : (
-                        <Copy className="w-3 h-3" aria-hidden="true" />
+                        <>
+                          <Wrench className="w-3 h-3" aria-hidden="true" />
+                          <span>Apply Fix</span>
+                        </>
                       )}
                     </button>
                   </div>
-
-                  {/* Apply / Revert CTA */}
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.97 }}
-                    onClick={() => onToggleFix(issue.id)}
-                    className={cn(
-                      "w-full h-8 rounded-md text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors border",
-                      issue.isApplied
-                        ? "bg-[#10B981]/15 hover:bg-[#10B981]/25 text-[#34D399] border-[#10B981]/40"
-                        : "bg-[#18181D] hover:bg-[#6366F1] text-[#FAFAFA] border-white/[0.08] hover:border-[#6366F1]"
-                    )}
-                  >
-                    {issue.isApplied ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Applied (Click to Revert)</span>
-                      </>
-                    ) : (
-                      <>
-                        <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Apply Fix</span>
-                      </>
-                    )}
-                  </motion.button>
                 </div>
-              ))
-            )}
-          </>
+              );
+            })
+          )
         ) : selectedTableDef && selectedMetrics ? (
           /* Table Details View */
-          <div className="space-y-3.5">
-            <div className="rounded-lg bg-[#151519] border border-[#27272A] p-3 space-y-2.5">
+          <div className="space-y-3">
+            <div className="rounded-xl bg-white/[0.025] border border-white/[0.08] p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-mono text-sm font-semibold text-[#FAFAFA]">
                   {selectedTableDef.name}
@@ -359,19 +447,19 @@ export function InspectorPanel({
               </div>
 
               <div className="grid grid-cols-3 gap-2 pt-1">
-                <div className="bg-[#09090B] border border-[#27272A] rounded p-2">
+                <div className="bg-[#050507] border border-white/[0.08] rounded-lg p-2">
                   <div className="text-[10px] text-[#71717A]">Est. Rows</div>
                   <div className="font-mono text-xs font-semibold tabular-nums text-[#FAFAFA] mt-0.5">
                     {formatRowCount(selectedMetrics.estimatedRows)}
                   </div>
                 </div>
-                <div className="bg-[#09090B] border border-[#27272A] rounded p-2">
+                <div className="bg-[#050507] border border-white/[0.08] rounded-lg p-2">
                   <div className="text-[10px] text-[#71717A]">Heap Size</div>
                   <div className="font-mono text-xs font-semibold tabular-nums text-[#FAFAFA] mt-0.5">
                     {formatSizeMb(selectedMetrics.estimatedSizeMb)}
                   </div>
                 </div>
-                <div className="bg-[#09090B] border border-[#27272A] rounded p-2">
+                <div className="bg-[#050507] border border-white/[0.08] rounded-lg p-2">
                   <div className="text-[10px] text-[#71717A]">Tuple Width</div>
                   <div className="font-mono text-xs font-semibold tabular-nums text-[#FAFAFA] mt-0.5">
                     {selectedMetrics.avgRowBytes} B
@@ -381,8 +469,8 @@ export function InspectorPanel({
             </div>
 
             {/* Active Indexes */}
-            <div className="rounded-lg bg-[#151519] border border-[#27272A] p-3 space-y-2">
-              <div className="text-[11px] font-medium text-[#A1A1AA] uppercase tracking-wider">
+            <div className="rounded-xl bg-white/[0.025] border border-white/[0.08] p-3 space-y-2">
+              <div className="text-[10.5px] font-mono text-[#A1A1AA] uppercase tracking-wider">
                 Active Indexes ({selectedMetrics.activeIndexes.length})
               </div>
               {selectedMetrics.activeIndexes.length === 0 ? (
@@ -395,7 +483,7 @@ export function InspectorPanel({
                   {selectedMetrics.activeIndexes.map((idx) => (
                     <div
                       key={idx.name}
-                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-[#09090B] border border-[#27272A] font-mono text-[11px]"
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#050507] border border-white/[0.08] font-mono text-[11px]"
                     >
                       <div className="min-w-0">
                         <div className="text-[#FAFAFA] truncate">{idx.name}</div>
@@ -408,7 +496,7 @@ export function InspectorPanel({
                           "text-[9.5px] px-1.5 py-0.5 rounded border shrink-0",
                           idx.isVirtual
                             ? "bg-[#10B981]/15 text-[#34D399] border-[#10B981]/35"
-                            : "bg-[#27272A]/60 text-[#A1A1AA] border-[#3F3F46]"
+                            : "bg-white/[0.06] text-[#A1A1AA] border-white/[0.1]"
                         )}
                       >
                         {idx.isPrimary ? "PK" : idx.isVirtual ? "VIRTUAL" : idx.unique ? "UNIQUE" : "BTREE"}
@@ -420,11 +508,11 @@ export function InspectorPanel({
             </div>
 
             {/* Columns */}
-            <div className="rounded-lg bg-[#151519] border border-[#27272A] p-3 space-y-2">
-              <div className="text-[11px] font-medium text-[#A1A1AA] uppercase tracking-wider">
+            <div className="rounded-xl bg-white/[0.025] border border-white/[0.08] p-3 space-y-2">
+              <div className="text-[10.5px] font-mono text-[#A1A1AA] uppercase tracking-wider">
                 Columns ({selectedTableDef.columns.length})
               </div>
-              <div className="divide-y divide-[#1D1D21]">
+              <div className="divide-y divide-white/[0.06]">
                 {selectedTableDef.columns.map((col) => (
                   <div
                     key={col.name}
@@ -441,7 +529,7 @@ export function InspectorPanel({
             </div>
           </div>
         ) : (
-          <div className="rounded-lg border border-[#27272A] bg-[#0D0D10] p-5 text-center space-y-2">
+          <div className="rounded-xl border border-white/[0.08] bg-[#070709] p-5 text-center space-y-2">
             <Database className="w-6 h-6 text-[#71717A] mx-auto" aria-hidden="true" />
             <div className="text-sm font-medium text-[#FAFAFA]">
               No table selected
@@ -454,8 +542,11 @@ export function InspectorPanel({
                 <button
                   key={t.name}
                   type="button"
-                  onClick={() => onSelectTable(t.name)}
-                  className="font-mono text-[11px] px-2 py-1 rounded bg-[#18181D] hover:bg-[#222228] border border-[#27272A] text-[#D4D4D8]"
+                  onClick={() => {
+                    onSelectTable(t.name);
+                    onFocusTable(t.name);
+                  }}
+                  className="font-mono text-[11px] px-2 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-[#D4D4D8]"
                 >
                   {t.name}
                 </button>

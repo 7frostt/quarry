@@ -5,7 +5,6 @@ import { MotionConfig } from "framer-motion";
 import { ReactFlowProvider } from "@xyflow/react";
 
 import { Skeleton } from "@/components/ui/Skeleton";
-
 import { TopBar } from "@/components/TopBar";
 import { SchemaCanvas } from "@/components/SchemaCanvas";
 import { QueryBar } from "@/components/QueryBar";
@@ -45,6 +44,13 @@ function buildInitialSchema(presetId?: string): SchemaModel {
   return parsed.schema;
 }
 
+const PRESET_TABLE_COUNTS: Record<string, number> = Object.fromEntries(
+  PRESET_SCHEMAS.map((p) => [
+    p.id,
+    parseSchema(p.sql, p.dialect, p.label).schema?.tables.length ?? 5,
+  ])
+);
+
 interface QuarryWorkspaceProps {
   initialPresetId?: string;
   initialBaseScale?: number;
@@ -68,12 +74,19 @@ export function QuarryWorkspace({
   const [workload, setWorkload] = useState<WorkloadProfile>("balanced");
   const [appliedFixIds, setAppliedFixIds] = useState<Set<string>>(() => new Set());
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
+  const [hoveredTable, setHoveredTable] = useState<string | null>(null);
+  const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
+  const [focusTableRequest, setFocusTableRequest] = useState<{
+    table: string;
+    seq: number;
+  } | null>(null);
 
   const [layoutDirection, setLayoutDirection] = useState<"LR" | "TB">("LR");
   const [nodePositions, setNodePositions] = useState<
     Record<string, { x: number; y: number }>
   >(() => computeDagreLayout(initialSchema.tables, initialSchema.foreignKeys, "LR"));
   const [layoutTrigger, setLayoutTrigger] = useState<number>(0);
+  const [showMiniMap, setShowMiniMap] = useState<boolean>(false);
 
   const [isInspectorOpen, setIsInspectorOpen] = useState<boolean>(true);
   const [isEditorOpen, setIsEditorOpen] = useState<boolean>(false);
@@ -95,12 +108,10 @@ export function QuarryWorkspace({
   const [isQueryLoading, setIsQueryLoading] = useState<boolean>(false);
   const [queryError, setQueryError] = useState<string | null>(null);
 
-  // Live deterministic simulation
   const simulation = useMemo(() => {
     return runSimulation(schema, baseRowScale, workload, appliedFixIds);
   }, [schema, baseRowScale, workload, appliedFixIds]);
 
-  // Live reactive EXPLAIN ANALYZE plan (re-calculates instantly when slider or fixes change)
   const queryResult: QuerySimulationResult | null = useMemo(() => {
     if (!activeQueryPrompt) return null;
     return simulateQuery(
@@ -131,6 +142,8 @@ export function QuarryWorkspace({
       setSchema(parsed.schema);
       setAppliedFixIds(new Set());
       setSelectedTable(null);
+      setHoveredTable(null);
+      setHoveredEdgeId(null);
       setActiveQueryPrompt(null);
       setActiveQueryOverride(null);
       setQueryError(null);
@@ -153,6 +166,8 @@ export function QuarryWorkspace({
       setSchema(nextSchema);
       setAppliedFixIds(new Set());
       setSelectedTable(null);
+      setHoveredTable(null);
+      setHoveredEdgeId(null);
       setActiveQueryPrompt(null);
       setActiveQueryOverride(null);
       setQueryError(null);
@@ -172,12 +187,28 @@ export function QuarryWorkspace({
     [schema, layoutDirection]
   );
 
+  const handleFitView = useCallback(() => {
+    setLayoutTrigger((n) => n + 1);
+  }, []);
+
   const handleToggleDirection = useCallback(() => {
     const nextDir = layoutDirection === "LR" ? "TB" : "LR";
     setLayoutDirection(nextDir);
     setNodePositions(computeDagreLayout(schema.tables, schema.foreignKeys, nextDir));
     setLayoutTrigger((n) => n + 1);
   }, [layoutDirection, schema]);
+
+  const handleHoverIssue = useCallback((tableName: string | null, edgeId: string | null) => {
+    setHoveredTable(tableName);
+    setHoveredEdgeId(edgeId);
+  }, []);
+
+  const handleFocusTable = useCallback((tableName: string) => {
+    setFocusTableRequest((prev) => ({
+      table: tableName,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+  }, []);
 
   const handleToggleFix = useCallback((issueId: string) => {
     setAppliedFixIds((prev) => {
@@ -257,105 +288,114 @@ export function QuarryWorkspace({
   return (
     <MotionConfig reducedMotion="user">
       <div className="h-screen w-screen flex flex-col bg-[#050505] text-[#FAFAFA] overflow-hidden">
-      <TopBar
-        presets={PRESET_SCHEMAS}
-        activePresetId={activePresetId}
-        isCustomSchema={isCustomSchema}
-        onSelectPreset={handleSelectPreset}
-        onOpenEditor={() => setIsEditorOpen(true)}
-        onOpenExport={() => setIsExportOpen(true)}
-        appliedCount={simulation.appliedCount}
-        healthScore={simulation.healthScore}
-        isInspectorOpen={isInspectorOpen}
-        onToggleInspector={() => setIsInspectorOpen((prev) => !prev)}
-      />
+        <TopBar
+          presets={PRESET_SCHEMAS}
+          activePresetId={activePresetId}
+          isCustomSchema={isCustomSchema}
+          tableCount={schema.tables.length}
+          presetTableCounts={PRESET_TABLE_COUNTS}
+          onSelectPreset={handleSelectPreset}
+          onOpenEditor={() => setIsEditorOpen(true)}
+          onOpenExport={() => setIsExportOpen(true)}
+          appliedCount={simulation.appliedCount}
+          healthScore={simulation.healthScore}
+          isInspectorOpen={isInspectorOpen}
+          onToggleInspector={() => setIsInspectorOpen((prev) => !prev)}
+        />
 
-      <main className="flex-1 min-h-0 flex relative overflow-hidden">
-        {/* Center Interactive ERD Canvas */}
-        <section
-          aria-label="Database schema diagram"
-          className="flex-1 min-w-0 h-full relative"
-        >
-          <ReactFlowProvider>
-            <SchemaCanvas
-              schema={schema}
-              simulation={simulation}
-              nodePositions={nodePositions}
-              onUpdateNodePositions={setNodePositions}
-              selectedTable={selectedTable}
-              onSelectTable={setSelectedTable}
-              highlightedTables={queryResult?.involvedTables ?? []}
-              layoutDirection={layoutDirection}
-              layoutTrigger={layoutTrigger}
+        <main className="flex-1 min-h-0 flex relative overflow-hidden">
+          <section
+            aria-label="Database schema diagram"
+            className="flex-1 min-w-0 h-full relative"
+          >
+            <ReactFlowProvider>
+              <SchemaCanvas
+                schema={schema}
+                simulation={simulation}
+                nodePositions={nodePositions}
+                onUpdateNodePositions={setNodePositions}
+                selectedTable={selectedTable}
+                onSelectTable={setSelectedTable}
+                highlightedTables={queryResult?.involvedTables ?? []}
+                hoveredTable={hoveredTable}
+                hoveredEdgeId={hoveredEdgeId}
+                focusTableRequest={focusTableRequest}
+                showMiniMap={showMiniMap}
+                layoutDirection={layoutDirection}
+                layoutTrigger={layoutTrigger}
+              />
+            </ReactFlowProvider>
+
+            <QueryBar
+              key={`${activePresetId}-${isCustomSchema ? schema.name : "preset"}`}
+              exampleQueries={exampleQueries}
+              queryResult={queryResult}
+              isLoading={isQueryLoading}
+              errorMessage={queryError}
+              onRunQuery={handleRunQuery}
+              onClearQuery={handleClearQuery}
+              onApplyRelatedFixes={handleApplyRelatedFixes}
             />
-          </ReactFlowProvider>
 
-          <QueryBar
-            key={`${activePresetId}-${isCustomSchema ? schema.name : "preset"}`}
-            exampleQueries={exampleQueries}
-            queryResult={queryResult}
-            isLoading={isQueryLoading}
-            errorMessage={queryError}
-            onRunQuery={handleRunQuery}
-            onClearQuery={handleClearQuery}
-            onApplyRelatedFixes={handleApplyRelatedFixes}
-          />
+            <ScaleDock
+              baseRowScale={baseRowScale}
+              totalEstimatedRows={simulation.totalEstimatedRows}
+              onChangeBaseScale={setBaseRowScale}
+              workload={workload}
+              onChangeWorkload={setWorkload}
+              layoutDirection={layoutDirection}
+              onToggleDirection={handleToggleDirection}
+              onAutoLayout={() => handleAutoLayout()}
+              onFitView={handleFitView}
+              showMiniMap={showMiniMap}
+              onToggleMiniMap={() => setShowMiniMap((prev) => !prev)}
+            />
 
-          <ScaleDock
-            baseRowScale={baseRowScale}
-            totalEstimatedRows={simulation.totalEstimatedRows}
-            onChangeBaseScale={setBaseRowScale}
-            workload={workload}
-            onChangeWorkload={setWorkload}
-            layoutDirection={layoutDirection}
-            onToggleDirection={handleToggleDirection}
-            onAutoLayout={() => handleAutoLayout()}
-          />
-
-          {isSwitchingPreset && (
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 z-30 bg-[#050505]/85 backdrop-blur-sm flex items-center justify-center p-6 pointer-events-none"
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-3xl w-full items-center">
-                <Skeleton className="h-36 rounded-lg" />
-                <Skeleton className="h-6 rounded hidden sm:block" />
-                <Skeleton className="h-44 rounded-lg" />
+            {isSwitchingPreset && (
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 z-30 bg-[#050505]/85 backdrop-blur-sm flex items-center justify-center p-6 pointer-events-none"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-3xl w-full items-center">
+                  <Skeleton className="h-36 rounded-lg" />
+                  <Skeleton className="h-6 rounded hidden sm:block" />
+                  <Skeleton className="h-44 rounded-lg" />
+                </div>
               </div>
-            </div>
-          )}
-        </section>
+            )}
+          </section>
 
-        {/* Right Inspector Panel */}
-        <InspectorPanel
-          isOpen={isInspectorOpen}
-          onCloseMobile={() => setIsInspectorOpen(false)}
+          <InspectorPanel
+            isOpen={isInspectorOpen}
+            onCloseMobile={() => setIsInspectorOpen(false)}
+            schema={schema}
+            simulation={simulation}
+            selectedTable={selectedTable}
+            onSelectTable={setSelectedTable}
+            onFocusTable={handleFocusTable}
+            onHoverIssue={handleHoverIssue}
+            onToggleFix={handleToggleFix}
+            onApplyAll={handleApplyAll}
+            onRevertAll={handleRevertAll}
+          />
+        </main>
+
+        {isEditorOpen && (
+          <SchemaEditorModal
+            key={schema.rawSource}
+            initialSource={schema.rawSource}
+            onClose={() => setIsEditorOpen(false)}
+            onApplySchema={handleApplyCustomSchema}
+          />
+        )}
+
+        <MigrationExportModal
+          isOpen={isExportOpen}
           schema={schema}
           simulation={simulation}
-          selectedTable={selectedTable}
-          onSelectTable={setSelectedTable}
-          onToggleFix={handleToggleFix}
+          onClose={() => setIsExportOpen(false)}
           onApplyAll={handleApplyAll}
-          onRevertAll={handleRevertAll}
         />
-      </main>
-
-      {isEditorOpen && (
-        <SchemaEditorModal
-          key={schema.rawSource}
-          initialSource={schema.rawSource}
-          onClose={() => setIsEditorOpen(false)}
-          onApplySchema={handleApplyCustomSchema}
-        />
-      )}
-
-      <MigrationExportModal
-        isOpen={isExportOpen}
-        schema={schema}
-        simulation={simulation}
-        onClose={() => setIsExportOpen(false)}
-        onApplyAll={handleApplyAll}
-      />
       </div>
     </MotionConfig>
   );

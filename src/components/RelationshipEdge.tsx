@@ -12,6 +12,7 @@ import type { EdgeMetrics } from "@/types/schema";
 
 export interface RelationshipEdgeData extends Record<string, unknown> {
   metrics?: EdgeMetrics;
+  isHighlighted?: boolean;
 }
 
 function RelationshipEdgeComponent({
@@ -26,6 +27,7 @@ function RelationshipEdgeComponent({
 }: EdgeProps) {
   const edgeData = (data ?? {}) as RelationshipEdgeData;
   const metrics = edgeData.metrics;
+  const isHighlighted = Boolean(edgeData.isHighlighted);
 
   const [edgePath, labelX, labelY] = getSmoothStepPath({
     sourceX,
@@ -34,7 +36,7 @@ function RelationshipEdgeComponent({
     targetX,
     targetY,
     targetPosition,
-    borderRadius: 12,
+    borderRadius: 14,
   });
 
   const isBottleneck = metrics && !metrics.isIndexed && metrics.status !== "healthy";
@@ -47,7 +49,9 @@ function RelationshipEdgeComponent({
       ? "#F59E0B"
       : wasFixed
         ? "#10B981"
-        : "#52525B";
+        : isHighlighted
+          ? "#A1A1AA"
+          : "#3F3F46";
 
   return (
     <>
@@ -56,7 +60,7 @@ function RelationshipEdgeComponent({
         path={edgePath}
         style={{
           stroke: strokeColor,
-          strokeWidth: isBottleneck ? 2.25 : wasFixed ? 2 : 1.5,
+          strokeWidth: isHighlighted ? 3 : isBottleneck ? 2.2 : wasFixed ? 2 : 1.4,
           strokeDasharray: isBottleneck ? "6 4" : undefined,
           animation: isBottleneck ? "quarry-dash 0.7s linear infinite" : undefined,
         }}
@@ -70,12 +74,12 @@ function RelationshipEdgeComponent({
               pointerEvents: "none",
             }}
             className={cn(
-              "px-1.5 py-0.5 rounded text-[10px] font-mono font-medium tabular-nums border shadow-sm whitespace-nowrap",
+              "px-1.5 py-0.5 rounded-md text-[10px] font-mono font-medium tabular-nums border shadow-md whitespace-nowrap backdrop-blur-sm",
               isCritical
-                ? "bg-[#190B10] text-[#FB7185] border-[#F43F5E]/50"
+                ? "bg-[#190B10]/95 text-[#FB7185] border-[#F43F5E]/50"
                 : isBottleneck
-                  ? "bg-[#1A1307] text-[#FBBF24] border-[#F59E0B]/50"
-                  : "bg-[#091812] text-[#34D399] border-[#10B981]/50"
+                  ? "bg-[#1A1307]/95 text-[#FBBF24] border-[#F59E0B]/50"
+                  : "bg-[#091812]/95 text-[#34D399] border-[#10B981]/50"
             )}
           >
             {metrics.label}

@@ -33,10 +33,18 @@ interface SchemaCanvasProps {
   schema: SchemaModel;
   simulation: SimulationResult;
   nodePositions: Record<string, { x: number; y: number }>;
-  onUpdateNodePositions: (updater: (prev: Record<string, { x: number; y: number }>) => Record<string, { x: number; y: number }>) => void;
+  onUpdateNodePositions: (
+    updater: (
+      prev: Record<string, { x: number; y: number }>
+    ) => Record<string, { x: number; y: number }>
+  ) => void;
   selectedTable: string | null;
   onSelectTable: (tableName: string | null) => void;
   highlightedTables: string[];
+  hoveredTable: string | null;
+  hoveredEdgeId: string | null;
+  focusTableRequest: { table: string; seq: number } | null;
+  showMiniMap: boolean;
   layoutDirection: "LR" | "TB";
   layoutTrigger: number;
 }
@@ -49,21 +57,38 @@ export function SchemaCanvas({
   selectedTable,
   onSelectTable,
   highlightedTables,
+  hoveredTable,
+  hoveredEdgeId,
+  focusTableRequest,
+  showMiniMap,
   layoutDirection,
   layoutTrigger,
 }: SchemaCanvasProps) {
   const { fitView } = useReactFlow();
   const prevTriggerRef = useRef<number>(layoutTrigger);
+  const prevFocusSeqRef = useRef<number>(0);
 
   useEffect(() => {
     if (prevTriggerRef.current !== layoutTrigger) {
       prevTriggerRef.current = layoutTrigger;
       const timer = setTimeout(() => {
-        fitView({ padding: 0.3, duration: 280 });
+        fitView({ padding: 0.18, duration: 280 });
       }, 40);
       return () => clearTimeout(timer);
     }
   }, [layoutTrigger, fitView]);
+
+  useEffect(() => {
+    if (focusTableRequest && focusTableRequest.seq !== prevFocusSeqRef.current) {
+      prevFocusSeqRef.current = focusTableRequest.seq;
+      fitView({
+        nodes: [{ id: focusTableRequest.table }],
+        padding: 0.55,
+        duration: 320,
+        maxZoom: 1.05,
+      });
+    }
+  }, [focusTableRequest, fitView]);
 
   const highlightedSet = useMemo(() => new Set(highlightedTables), [highlightedTables]);
 
@@ -80,29 +105,43 @@ export function SchemaCanvas({
           metrics,
           isSelected: selectedTable === table.name,
           isHighlightedByQuery: highlightedSet.has(table.name),
+          isHoveredFromInspector: hoveredTable === table.name,
           layoutDirection,
         },
       };
     });
-  }, [schema.tables, simulation.tableMetrics, nodePositions, selectedTable, highlightedSet, layoutDirection]);
+  }, [
+    schema.tables,
+    simulation.tableMetrics,
+    nodePositions,
+    selectedTable,
+    highlightedSet,
+    hoveredTable,
+    layoutDirection,
+  ]);
 
   const edges: Edge<RelationshipEdgeData>[] = useMemo(() => {
     return schema.foreignKeys.map((fk) => {
       const metrics = simulation.edgeMetrics[fk.id];
+      const isHighlighted =
+        hoveredEdgeId === fk.id ||
+        (hoveredTable !== null &&
+          (fk.sourceTable === hoveredTable || fk.targetTable === hoveredTable));
+
       return {
         id: fk.id,
         type: "relationshipEdge",
-        // Connect parent PK (targetTable.targetColumn) -> child FK (sourceTable.sourceColumn)
         source: fk.targetTable,
         sourceHandle: `${fk.targetTable}.${fk.targetColumn}-source`,
         target: fk.sourceTable,
         targetHandle: `${fk.sourceTable}.${fk.sourceColumn}-target`,
         data: {
           metrics,
+          isHighlighted,
         },
       };
     });
-  }, [schema.foreignKeys, simulation.edgeMetrics]);
+  }, [schema.foreignKeys, simulation.edgeMetrics, hoveredEdgeId, hoveredTable]);
 
   const handleNodesChange: OnNodesChange<Node<TableNodeData>> = (changes) => {
     const positionChanges = changes.getByType("position");
@@ -120,7 +159,7 @@ export function SchemaCanvas({
   };
 
   return (
-    <div className="w-full h-full bg-[#09090B]">
+    <div className="relative w-full h-full bg-[#050505]">
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -130,30 +169,42 @@ export function SchemaCanvas({
         onNodeClick={(_event, node) => onSelectTable(node.id)}
         onPaneClick={() => onSelectTable(null)}
         fitView
-        fitViewOptions={{ padding: 0.3 }}
+        fitViewOptions={{ padding: 0.18 }}
         minZoom={0.25}
         maxZoom={1.75}
-        proOptions={{ hideAttribution: false }}
+        proOptions={{ hideAttribution: true }}
       >
         <Background
           variant={BackgroundVariant.Dots}
           gap={20}
           size={1}
-          color="#1E1E24"
+          color="#1C1C22"
         />
-        <Controls position="bottom-left" showInteractive={false} />
-        <MiniMap
-          position="bottom-right"
-          pannable
-          zoomable
-          nodeColor={(node) => {
-            const metric = simulation.tableMetrics[node.id];
-            return metric ? getHealthColors(metric.status).hex : "#27272A";
-          }}
-          maskColor="rgba(9, 9, 11, 0.72)"
-          className="!hidden xl:!block !w-[138px] !h-[92px] !bottom-[14px] !right-[14px]"
+        <Controls
+          position="bottom-left"
+          showInteractive={false}
+          className="!bottom-5 !left-5"
         />
+        {showMiniMap && (
+          <MiniMap
+            position="bottom-right"
+            pannable
+            zoomable
+            nodeColor={(node) => {
+              const metric = simulation.tableMetrics[node.id];
+              return metric ? getHealthColors(metric.status).hex : "#27272A";
+            }}
+            maskColor="rgba(5, 5, 5, 0.72)"
+            className="!hidden xl:!block !w-[148px] !h-[96px] !bottom-20 !right-5"
+          />
+        )}
       </ReactFlow>
+
+      {/* Subtle peripheral radial vignette */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_58%,rgba(5,5,5,0.55)_100%)]"
+      />
     </div>
   );
 }
