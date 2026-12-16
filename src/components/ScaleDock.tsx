@@ -1,5 +1,6 @@
 "use client";
 
+import { motion } from "framer-motion";
 import { LayoutGrid, ArrowRightLeft } from "lucide-react";
 import { SCALE_STOPS } from "@/lib/costEngine";
 import { cn, formatRowCount } from "@/lib/utils";
@@ -36,7 +37,7 @@ export function ScaleDock({
 
   return (
     <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-20 flex justify-center">
-      <div className="pointer-events-auto bg-[#111113] border border-[#27272A] rounded-lg px-3.5 py-2 shadow-[0_14px_36px_rgba(0,0,0,0.75)] flex flex-col lg:flex-row items-stretch lg:items-center gap-3 lg:gap-4 max-w-[690px] w-full">
+      <div className="pointer-events-auto bg-[#0B0B0E]/90 backdrop-blur-xl border border-white/[0.09] rounded-lg px-3.5 py-2 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_14px_36px_rgba(0,0,0,0.75)] flex flex-col lg:flex-row items-stretch lg:items-center gap-3 lg:gap-4 max-w-[690px] w-full">
         {/* Logarithmic Row Scale Slider */}
         <div className="flex-1 min-w-[220px]">
           <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -105,28 +106,34 @@ export function ScaleDock({
           <div
             role="group"
             aria-label="Workload profile"
-            className="inline-flex rounded-md bg-[#09090B] border border-[#27272A] p-0.5"
+            className="inline-flex rounded-md bg-[#050507] border border-white/[0.08] p-0.5"
           >
             {WORKLOAD_OPTIONS.map((opt) => {
               const active = workload === opt.id;
               return (
-                <button
+                <motion.button
                   key={opt.id}
                   type="button"
+                  whileTap={{ scale: 0.96 }}
                   aria-pressed={active}
                   onClick={() => onChangeWorkload(opt.id)}
                   className={cn(
-                    "px-2.5 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap",
-                    active
-                      ? "bg-[#6366F1] text-white"
-                      : "text-[#A1A1AA] hover:text-[#FAFAFA]"
+                    "relative px-2.5 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap",
+                    active ? "text-white" : "text-[#A1A1AA] hover:text-[#FAFAFA]"
                   )}
                 >
-                  <span>{opt.label}</span>
-                  <span className="hidden sm:inline font-mono text-[10px] opacity-80 ml-1">
+                  {active && (
+                    <motion.span
+                      layoutId="studio-workload-pill"
+                      transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded bg-[#6366F1]"
+                    />
+                  )}
+                  <span className="relative z-10">{opt.label}</span>
+                  <span className="relative z-10 hidden sm:inline font-mono text-[10px] opacity-80 ml-1">
                     {opt.ratio}
                   </span>
-                </button>
+                </motion.button>
               );
             })}
           </div>

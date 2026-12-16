@@ -3,6 +3,7 @@
 import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { QuarryWorkspace } from "@/components/QuarryWorkspace";
+import { StudioSkeletonShell } from "@/components/ui/Skeleton";
 
 function parseScaleParam(raw: string | null, presetParam: string | null): number {
   if (raw) {
@@ -43,13 +44,7 @@ function StudioContent() {
 
 export default function StudioPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="h-screen w-screen bg-[#09090B] flex items-center justify-center text-xs font-mono text-[#71717A]">
-          Initializing Quarry Studio...
-        </div>
-      }
-    >
+    <Suspense fallback={<StudioSkeletonShell />}>
       <StudioContent />
     </Suspense>
   );

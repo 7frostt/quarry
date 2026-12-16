@@ -1,7 +1,10 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MotionConfig } from "framer-motion";
 import { ReactFlowProvider } from "@xyflow/react";
+
+import { Skeleton } from "@/components/ui/Skeleton";
 
 import { TopBar } from "@/components/TopBar";
 import { SchemaCanvas } from "@/components/SchemaCanvas";
@@ -75,6 +78,14 @@ export function QuarryWorkspace({
   const [isInspectorOpen, setIsInspectorOpen] = useState<boolean>(true);
   const [isEditorOpen, setIsEditorOpen] = useState<boolean>(false);
   const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
+  const [isSwitchingPreset, setIsSwitchingPreset] = useState<boolean>(false);
+  const switchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (switchTimerRef.current) clearTimeout(switchTimerRef.current);
+    };
+  }, []);
 
   const [activeQueryPrompt, setActiveQueryPrompt] = useState<string | null>(null);
   const [activeQueryOverride, setActiveQueryOverride] = useState<{
@@ -127,6 +138,11 @@ export function QuarryWorkspace({
         computeDagreLayout(parsed.schema.tables, parsed.schema.foreignKeys, layoutDirection)
       );
       setLayoutTrigger((n) => n + 1);
+      if (switchTimerRef.current) clearTimeout(switchTimerRef.current);
+      setIsSwitchingPreset(true);
+      switchTimerRef.current = setTimeout(() => {
+        setIsSwitchingPreset(false);
+      }, 240);
     },
     [layoutDirection]
   );
@@ -239,7 +255,8 @@ export function QuarryWorkspace({
   }, []);
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#09090B] text-[#FAFAFA] overflow-hidden">
+    <MotionConfig reducedMotion="user">
+      <div className="h-screen w-screen flex flex-col bg-[#050505] text-[#FAFAFA] overflow-hidden">
       <TopBar
         presets={PRESET_SCHEMAS}
         activePresetId={activePresetId}
@@ -294,6 +311,19 @@ export function QuarryWorkspace({
             onToggleDirection={handleToggleDirection}
             onAutoLayout={() => handleAutoLayout()}
           />
+
+          {isSwitchingPreset && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 z-30 bg-[#050505]/85 backdrop-blur-sm flex items-center justify-center p-6 pointer-events-none"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-3xl w-full items-center">
+                <Skeleton className="h-36 rounded-lg" />
+                <Skeleton className="h-6 rounded hidden sm:block" />
+                <Skeleton className="h-44 rounded-lg" />
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Right Inspector Panel */}
@@ -326,6 +356,7 @@ export function QuarryWorkspace({
         onClose={() => setIsExportOpen(false)}
         onApplyAll={handleApplyAll}
       />
-    </div>
+      </div>
+    </MotionConfig>
   );
 }

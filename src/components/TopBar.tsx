@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { motion } from "framer-motion";
 import { Code2, Download, PanelRightClose, PanelRightOpen, Database } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { PresetSchema } from "@/types/schema";
@@ -38,9 +39,9 @@ export function TopBar({
         : "text-[#F43F5E] border-[#F43F5E]/35 bg-[#F43F5E]/10";
 
   return (
-    <header className="h-[52px] shrink-0 bg-[#111113] border-b border-[#27272A] px-3 sm:px-4 flex items-center justify-between gap-2 z-30">
+    <header className="h-[52px] shrink-0 bg-[#0B0B0E]/95 backdrop-blur-md border-b border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] px-3 sm:px-4 flex items-center justify-between gap-2 z-30">
       {/* Left: Brand & Preset Selector */}
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
         <Link
           href="/"
           aria-label="Back to Quarry home"
@@ -59,14 +60,14 @@ export function TopBar({
               <path d="M7 4.5H11.5V9" stroke="#A1A1AA" strokeWidth="1.3" strokeLinecap="round" />
             </svg>
           </div>
-          <span className="text-sm font-semibold tracking-tight text-[#FAFAFA] group-hover:text-white transition-colors">
+          <span className="hidden sm:inline text-sm font-semibold tracking-tight text-[#FAFAFA] group-hover:text-white transition-colors">
             Quarry
           </span>
         </Link>
 
         <div className="h-4 w-px bg-[#27272A] hidden sm:block" aria-hidden="true" />
 
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial">
           <Database className="w-3.5 h-3.5 text-[#71717A] shrink-0 hidden md:block" aria-hidden="true" />
           <label htmlFor="preset-selector" className="sr-only">
             Select schema preset
@@ -79,7 +80,7 @@ export function TopBar({
                 onSelectPreset(e.target.value);
               }
             }}
-            className="h-8 max-w-[175px] sm:max-w-[230px] rounded-md bg-[#18181C] border border-[#27272A] hover:border-[#3F3F46] px-2.5 text-xs font-medium text-[#FAFAFA] truncate transition-colors"
+            className="h-8 w-full max-w-[130px] sm:w-auto sm:max-w-[230px] rounded-md bg-[#18181C] border border-[#27272A] hover:border-[#3F3F46] px-2 sm:px-2.5 text-xs font-medium text-[#FAFAFA] truncate transition-colors"
           >
             {presets.map((preset) => (
               <option key={preset.id} value={preset.id} className="bg-[#111113] text-[#FAFAFA]">
@@ -96,34 +97,38 @@ export function TopBar({
       </div>
 
       {/* Right: Actions & Global Health Score */}
-      <div className="flex items-center gap-2 shrink-0">
-        <button
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <motion.button
           type="button"
+          whileTap={{ scale: 0.96 }}
           onClick={onOpenEditor}
-          className="h-8 px-2.5 sm:px-3 rounded-md bg-[#18181C] hover:bg-[#222228] border border-[#27272A] hover:border-[#3F3F46] text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 transition-colors"
+          aria-label="Edit Schema"
+          className="h-8 px-2 sm:px-3 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/20 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 transition-colors"
         >
           <Code2 className="w-3.5 h-3.5 text-[#A1A1AA]" aria-hidden="true" />
           <span className="hidden sm:inline">Edit Schema</span>
-        </button>
+        </motion.button>
 
-        <button
+        <motion.button
           type="button"
+          whileTap={{ scale: 0.96 }}
           onClick={onOpenExport}
-          className="h-8 px-2.5 sm:px-3 rounded-md bg-[#18181C] hover:bg-[#222228] border border-[#27272A] hover:border-[#3F3F46] text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 transition-colors"
+          aria-label="Export Migration SQL"
+          className="h-8 px-2 sm:px-3 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/20 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 transition-colors"
         >
           <Download className="w-3.5 h-3.5 text-[#A1A1AA]" aria-hidden="true" />
           <span className="hidden md:inline">Export Migration SQL</span>
-          <span className="md:hidden">Export</span>
+          <span className="hidden sm:inline md:hidden">Export</span>
           {appliedCount > 0 && (
             <span className="font-mono text-[10px] tabular-nums px-1.5 py-px rounded bg-[#6366F1]/20 text-[#A5B4FC] border border-[#6366F1]/40">
               {appliedCount}
             </span>
           )}
-        </button>
+        </motion.button>
 
         <div
           className={cn(
-            "h-8 px-2.5 rounded-md border inline-flex items-center gap-2",
+            "h-8 px-2 sm:px-2.5 rounded-md border inline-flex items-center gap-1.5 whitespace-nowrap",
             scoreColor
           )}
           title="Live Schema Health Score (0-100)"

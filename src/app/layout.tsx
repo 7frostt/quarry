@@ -1,6 +1,13 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { Inter, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  variable: "--font-display",
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  display: "swap",
+});
 
 const inter = Inter({
   variable: "--font-inter",
@@ -28,9 +35,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${jetbrainsMono.variable} dark scroll-smooth`}
+      className={`${plusJakartaSans.variable} ${inter.variable} ${jetbrainsMono.variable} dark`}
     >
-      <body className="min-h-screen overflow-x-hidden bg-[#050505] text-[#FAFAFA] font-sans antialiased selection:bg-[#6366F1]/30 selection:text-white">
+      <body className="min-h-screen overflow-x-hidden bg-[#050505] text-[#FAFAFA] font-sans antialiased selection:bg-white/20 selection:text-white">
         {children}
       </body>
     </html>

@@ -1,16 +1,45 @@
 @import "tailwindcss";
 
 @theme inline {
-  --color-background: #09090b;
-  --color-surface: #111113;
+  --color-background: #050505;
+  --color-surface: #0b0b0e;
   --color-border: #27272a;
   --color-foreground: #fafafa;
+  --font-display: var(--font-display), var(--font-inter), system-ui, sans-serif;
   --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
 :root {
   color-scheme: dark;
+}
+
+/* Global ultra-thin dark scrollbars (prevents grey native Windows/Chromium scrollbars) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 @layer base {
@@ -35,6 +64,119 @@
   :focus-visible {
     outline: 2px solid #6366f1;
     outline-offset: 2px;
+  }
+}
+
+/* Architectural Swiss micro-grid & subtle film noise backdrop */
+.bg-quarry-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.bg-quarry-noise {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+}
+
+/* Machined Raycast-style cursor spotlight card */
+.spotlight-card {
+  --mouse-x: 50%;
+  --mouse-y: 0%;
+  position: relative;
+}
+
+.spotlight-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: radial-gradient(
+    420px circle at var(--mouse-x) var(--mouse-y),
+    rgba(255, 255, 255, 0.28),
+    rgba(255, 255, 255, 0.06) 45%,
+    transparent 75%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+}
+
+.spotlight-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    360px circle at var(--mouse-x) var(--mouse-y),
+    rgba(255, 255, 255, 0.045),
+    transparent 65%
+  );
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+}
+
+.spotlight-card:hover::before,
+.spotlight-card:hover::after {
+  opacity: 1;
+}
+
+/* Primary CTA light sweep */
+.btn-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-sheen::after {
+  content: "";
+  position: absolute;
+  top: -20%;
+  left: -110%;
+  width: 60%;
+  height: 140%;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 80%
+  );
+  transform: skewX(-18deg);
+  transition: left 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.btn-sheen:hover::after {
+  left: 145%;
+}
+
+/* Skeleton shimmer sweep */
+@keyframes quarry-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.quarry-skeleton-sweep {
+  animation: quarry-shimmer 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Fiber-optic beam flow */
+@keyframes beam-flow {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
   }
 }
 
@@ -73,37 +215,19 @@ input[type="range"].quarry-slider::-moz-range-thumb {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
 }
 
-/* Subtle dark scrollbars */
-.quarry-scroll::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.quarry-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.quarry-scroll::-webkit-scrollbar-thumb {
-  background: #27272a;
-  border-radius: 9999px;
-}
-
-.quarry-scroll::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
-}
-
 /* React Flow Dark Theme Overrides */
 .react-flow__controls {
-  background: #111113 !important;
-  border: 1px solid #27272a !important;
+  background: rgba(17, 17, 20, 0.9) !important;
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
   border-radius: 8px !important;
   overflow: hidden;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5) !important;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.5) !important;
 }
 
 .react-flow__controls-button {
-  background: #111113 !important;
-  border-bottom: 1px solid #27272a !important;
+  background: transparent !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
   color: #a1a1aa !important;
   fill: #a1a1aa !important;
   width: 30px !important;
@@ -111,7 +235,7 @@ input[type="range"].quarry-slider::-moz-range-thumb {
 }
 
 .react-flow__controls-button:hover {
-  background: #18181b !important;
+  background: rgba(255, 255, 255, 0.06) !important;
   color: #fafafa !important;
   fill: #fafafa !important;
 }
@@ -121,8 +245,9 @@ input[type="range"].quarry-slider::-moz-range-thumb {
 }
 
 .react-flow__minimap {
-  background: #111113 !important;
-  border: 1px solid #27272a !important;
+  background: rgba(17, 17, 20, 0.9) !important;
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
   border-radius: 8px !important;
   overflow: hidden;
 }
@@ -162,10 +287,14 @@ input[type="range"].quarry-slider::-moz-range-thumb {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .node-critical-pulse {
-    animation: none;
+  .node-critical-pulse,
+  .quarry-skeleton-sweep {
+    animation: none !important;
   }
   .react-flow__edge-path {
     animation: none !important;
+  }
+  .btn-sheen::after {
+    display: none;
   }
 }

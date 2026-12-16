@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { motion } from "framer-motion";
 import {
   Check,
   CheckCircle2,
@@ -86,21 +87,21 @@ export function InspectorPanel({
   return (
     <aside
       aria-label="Bottleneck and table inspector"
-      className="fixed inset-y-[52px] right-0 z-30 w-full sm:w-[380px] lg:static lg:inset-auto lg:w-[380px] shrink-0 bg-[#111113] border-l border-[#27272A] flex flex-col h-full overflow-hidden"
+      className="fixed inset-y-[52px] right-0 z-30 w-full sm:w-[380px] lg:static lg:inset-auto lg:w-[380px] shrink-0 bg-[#0B0B0E] border-l border-white/[0.08] flex flex-col h-full overflow-hidden"
     >
       {/* Inspector Summary Header */}
-      <div className="p-3.5 border-b border-[#27272A] bg-[#141417] space-y-3 shrink-0">
+      <div className="p-3.5 border-b border-white/[0.08] bg-[#0F0F13] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] space-y-3 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div>
             <div className="text-[11px] font-medium text-[#71717A] uppercase tracking-wider">
               Total Simulated Latency
             </div>
-            <div className="flex items-baseline gap-2 mt-0.5">
-              <span className="font-mono text-lg font-semibold tabular-nums text-[#FAFAFA]">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-0.5">
+              <span className="font-mono text-lg font-semibold tabular-nums text-[#FAFAFA] whitespace-nowrap">
                 {formatLatency(simulation.totalLatencyMs)}
               </span>
               {simulation.appliedCount > 0 && totalSavedPct > 0 && (
-                <span className="font-mono text-[11px] font-medium tabular-nums text-[#34D399]">
+                <span className="font-mono text-[11px] font-medium tabular-nums text-[#34D399] whitespace-nowrap">
                   -{totalSavedPct}% vs baseline
                 </span>
               )}
@@ -119,8 +120,9 @@ export function InspectorPanel({
                 <span>Reset</span>
               </button>
             )}
-            <button
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.96 }}
               onClick={onApplyAll}
               disabled={activeIssues.length === 0}
               className="h-8 px-3 rounded-md bg-[#6366F1] hover:bg-[#5558E6] disabled:opacity-40 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
@@ -131,7 +133,7 @@ export function InspectorPanel({
                   ? `Apply All (${activeIssues.length})`
                   : "All Fixed"}
               </span>
-            </button>
+            </motion.button>
             <button
               type="button"
               onClick={onCloseMobile}
@@ -144,21 +146,28 @@ export function InspectorPanel({
         </div>
 
         {/* Tabs */}
-        <div role="tablist" aria-label="Inspector views" className="grid grid-cols-2 gap-1 p-0.5 rounded-md bg-[#09090B] border border-[#27272A]">
+        <div role="tablist" aria-label="Inspector views" className="grid grid-cols-2 gap-1 p-0.5 rounded-md bg-[#050507] border border-white/[0.08]">
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === "bottlenecks"}
             onClick={() => setActiveTab("bottlenecks")}
             className={cn(
-              "py-1.5 px-2 rounded text-xs font-medium transition-colors flex items-center justify-center gap-1.5",
+              "relative py-1.5 px-2 rounded text-xs font-medium transition-colors flex items-center justify-center gap-1.5",
               activeTab === "bottlenecks"
-                ? "bg-[#18181D] text-[#FAFAFA]"
+                ? "text-[#FAFAFA]"
                 : "text-[#71717A] hover:text-[#D4D4D8]"
             )}
           >
-            <span>Bottlenecks</span>
-            <span className="font-mono text-[10px] tabular-nums px-1.5 py-px rounded bg-[#27272A] text-[#D4D4D8]">
+            {activeTab === "bottlenecks" && (
+              <motion.span
+                layoutId="inspector-tab-pill"
+                transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                className="absolute inset-0 rounded bg-white/[0.09] border border-white/[0.08]"
+              />
+            )}
+            <span className="relative z-10">Bottlenecks</span>
+            <span className="relative z-10 font-mono text-[10px] tabular-nums px-1.5 py-px rounded bg-white/[0.08] text-[#D4D4D8]">
               {activeIssues.length}
             </span>
           </button>
@@ -168,15 +177,22 @@ export function InspectorPanel({
             aria-selected={activeTab === "table"}
             onClick={() => setActiveTab("table")}
             className={cn(
-              "py-1.5 px-2 rounded text-xs font-medium transition-colors flex items-center justify-center gap-1.5",
+              "relative py-1.5 px-2 rounded text-xs font-medium transition-colors flex items-center justify-center gap-1.5",
               activeTab === "table"
-                ? "bg-[#18181D] text-[#FAFAFA]"
+                ? "text-[#FAFAFA]"
                 : "text-[#71717A] hover:text-[#D4D4D8]"
             )}
           >
-            <span>Table Details</span>
+            {activeTab === "table" && (
+              <motion.span
+                layoutId="inspector-tab-pill"
+                transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                className="absolute inset-0 rounded bg-white/[0.09] border border-white/[0.08]"
+              />
+            )}
+            <span className="relative z-10">Table Details</span>
             {selectedTable && (
-              <span className="font-mono text-[10px] text-[#A5B4FC] truncate max-w-[85px]">
+              <span className="relative z-10 font-mono text-[10px] text-[#A5B4FC] truncate max-w-[85px]">
                 {selectedTable}
               </span>
             )}
@@ -297,14 +313,15 @@ export function InspectorPanel({
                   </div>
 
                   {/* Apply / Revert CTA */}
-                  <button
+                  <motion.button
                     type="button"
+                    whileTap={{ scale: 0.97 }}
                     onClick={() => onToggleFix(issue.id)}
                     className={cn(
                       "w-full h-8 rounded-md text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors border",
                       issue.isApplied
                         ? "bg-[#10B981]/15 hover:bg-[#10B981]/25 text-[#34D399] border-[#10B981]/40"
-                        : "bg-[#18181D] hover:bg-[#6366F1] text-[#FAFAFA] border-[#27272A] hover:border-[#6366F1]"
+                        : "bg-[#18181D] hover:bg-[#6366F1] text-[#FAFAFA] border-white/[0.08] hover:border-[#6366F1]"
                     )}
                   >
                     {issue.isApplied ? (
@@ -318,7 +335,7 @@ export function InspectorPanel({
                         <span>Apply Fix</span>
                       </>
                     )}
-                  </button>
+                  </motion.button>
                 </div>
               ))
             )}
