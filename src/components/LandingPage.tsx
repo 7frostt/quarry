@@ -66,9 +66,9 @@ export function LandingPage() {
         <header className="sticky top-4 z-40 px-4 pointer-events-none">
           <div
             className={cn(
-              "pointer-events-auto mx-auto rounded-full backdrop-blur-xl border border-white/[0.09] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_12px_36px_rgba(0,0,0,0.75)] flex items-center justify-between gap-4 transition-all duration-300",
+              "pointer-events-auto mx-auto rounded-full backdrop-blur-xl border border-white/[0.09] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_12px_36px_rgba(0,0,0,0.75)] flex items-center justify-between gap-2 sm:gap-3 transition-all duration-300",
               isScrolled
-                ? "max-w-3xl h-11 px-3.5 bg-[#0A0A0D]/85"
+                ? "max-w-4xl h-11 px-3.5 bg-[#0A0A0D]/85"
                 : "max-w-5xl h-12 px-4 bg-[#0B0B0E]/75"
             )}
           >
@@ -94,13 +94,13 @@ export function LandingPage() {
             >
               <a
                 href="#how-it-works"
-                className="px-3 py-1.5 rounded-full hover:text-[#FAFAFA] hover:bg-white/[0.06] transition-colors"
+                className="px-2.5 py-1.5 rounded-full hover:text-[#FAFAFA] hover:bg-white/[0.06] whitespace-nowrap transition-colors"
               >
                 How It Works
               </a>
               <a
                 href="#engine"
-                className="px-3 py-1.5 rounded-full hover:text-[#FAFAFA] hover:bg-white/[0.06] transition-colors"
+                className="px-2.5 py-1.5 rounded-full hover:text-[#FAFAFA] hover:bg-white/[0.06] whitespace-nowrap transition-colors"
               >
                 Engine
               </a>
@@ -108,7 +108,7 @@ export function LandingPage() {
                 href="https://github.com/7frostt/quarry"
                 target="_blank"
                 rel="noreferrer"
-                className="px-3 py-1.5 rounded-full hover:text-[#FAFAFA] hover:bg-white/[0.06] transition-colors inline-flex items-center gap-1"
+                className="px-2.5 py-1.5 rounded-full hover:text-[#FAFAFA] hover:bg-white/[0.06] whitespace-nowrap transition-colors inline-flex items-center gap-1"
               >
                 <span>GitHub</span>
                 <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -116,11 +116,11 @@ export function LandingPage() {
             </nav>
 
             <div className="flex items-center gap-2 shrink-0">
-              <AuthButton pillRounded nextPath="/studio" />
+              <AuthButton pillRounded compact nextPath="/studio" />
               <motion.div whileTap={{ scale: 0.96 }}>
                 <Link
                   href="/studio"
-                  className="group btn-sheen h-8 px-3.5 rounded-full bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#050505] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0"
+                  className="group btn-sheen h-8 px-3.5 rounded-full bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#050505] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors shrink-0"
                 >
                   <span>Open Studio</span>
                   <ArrowRight

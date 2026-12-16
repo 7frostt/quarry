@@ -135,9 +135,9 @@ export function TopBar({
           };
 
   return (
-    <header className="h-14 shrink-0 bg-[#0B0B0E]/85 backdrop-blur-xl border-b border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] px-3 sm:px-4 flex items-center justify-between gap-2 z-40">
+    <header className="h-14 w-full max-w-full min-w-0 shrink-0 bg-[#0B0B0E]/85 backdrop-blur-xl border-b border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] px-2.5 sm:px-3.5 flex items-center justify-between gap-1.5 sm:gap-2 z-40">
       {/* Left: Brand & Custom Animated Preset Switcher */}
-      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+      <div className="flex items-center gap-2 min-w-0 flex-1">
         <Link
           href="/"
           aria-label="Back to Quarry home"
@@ -158,7 +158,7 @@ export function TopBar({
         <div className="h-4 w-px bg-white/[0.1] hidden sm:block" aria-hidden="true" />
 
         {/* Custom Glass Preset Dropdown */}
-        <div ref={presetMenuRef} className="relative min-w-0">
+        <div ref={presetMenuRef} className="relative min-w-0 max-w-[210px]">
           <button
             type="button"
             aria-haspopup="listbox"
@@ -168,7 +168,7 @@ export function TopBar({
               setIsShareMenuOpen(false);
               setIsPresetMenuOpen((prev) => !prev);
             }}
-            className="h-8 max-w-[130px] sm:max-w-[230px] rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.09] hover:border-white/20 px-2.5 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-2 transition-colors"
+            className="h-8 max-w-full rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.09] hover:border-white/20 px-2 sm:px-2.5 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 transition-colors"
           >
             <Database className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0 hidden sm:block" aria-hidden="true" />
             <span className="truncate">{activeLabel}</span>
@@ -277,16 +277,17 @@ export function TopBar({
       </div>
 
       {/* Right: Edit, Save, Share, Export Dropdown, Health Meter, Auth, Inspector Toggle */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
         <motion.button
           type="button"
           whileTap={{ scale: 0.96 }}
           onClick={onOpenEditor}
+          title="Edit Schema"
           aria-label="Edit Schema"
-          className="h-8 px-2 sm:px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/20 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 transition-colors"
+          className="h-8 px-2 xl:px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/20 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
         >
           <Code2 className="w-3.5 h-3.5 text-[#A1A1AA]" aria-hidden="true" />
-          <span className="hidden lg:inline">Edit Schema</span>
+          <span className="hidden xl:inline">Edit Schema</span>
         </motion.button>
 
         <motion.button
@@ -295,10 +296,10 @@ export function TopBar({
           onClick={onSaveSnapshot}
           title="Save Snapshot (Cmd+S / Ctrl+S)"
           aria-label="Save cloud snapshot"
-          className="h-8 px-2 sm:px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/20 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 transition-colors"
+          className="h-8 w-8 2xl:w-auto 2xl:px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/20 text-xs font-medium text-[#FAFAFA] inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
         >
           <Save className="w-3.5 h-3.5 text-[#A1A1AA]" aria-hidden="true" />
-          <span className="hidden xl:inline">Save</span>
+          <span className="hidden 2xl:inline">Save</span>
         </motion.button>
 
         {/* Share Button (Cloud Short Link + Stateless Hash) */}
@@ -315,9 +316,10 @@ export function TopBar({
                 onShareStateless();
               }
             }}
+            title="Share workspace link"
             aria-label="Share workspace link"
             className={cn(
-              "h-8 px-2 sm:px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors",
+              "h-8 px-2 xl:px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors",
               shareCopied
                 ? "bg-[#10B981]/15 border-[#10B981]/40 text-[#34D399]"
                 : "bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] hover:border-white/20 text-[#FAFAFA]"
@@ -326,12 +328,12 @@ export function TopBar({
             {shareCopied ? (
               <>
                 <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden md:inline">Copied</span>
+                <span className="hidden xl:inline">Copied</span>
               </>
             ) : (
               <>
                 <Link2 className="w-3.5 h-3.5 text-[#A1A1AA]" aria-hidden="true" />
-                <span className="hidden md:inline">Share</span>
+                <span className="hidden xl:inline">Share</span>
               </>
             )}
           </motion.button>
@@ -395,16 +397,16 @@ export function TopBar({
               setIsShareMenuOpen(false);
               setIsExportMenuOpen((prev) => !prev);
             }}
-            className="h-8 px-2 sm:px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/20 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 transition-colors"
+            className="h-8 px-2 lg:px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/20 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
           >
             <Download className="w-3.5 h-3.5 text-[#A1A1AA]" aria-hidden="true" />
-            <span className="hidden sm:inline">Export</span>
+            <span className="hidden lg:inline">Export</span>
             {appliedCount > 0 && (
               <span className="font-mono text-[10px] tabular-nums px-1.5 py-px rounded bg-white/[0.12] text-[#FAFAFA] border border-white/[0.14]">
                 {appliedCount}
               </span>
             )}
-            <ChevronDown className="w-3 h-3 text-[#71717A] hidden sm:block" aria-hidden="true" />
+            <ChevronDown className="w-3 h-3 text-[#71717A] hidden lg:block" aria-hidden="true" />
           </motion.button>
 
           <AnimatePresence>
@@ -479,15 +481,15 @@ export function TopBar({
         {/* Micro Progress Bar Health Badge */}
         <div
           className={cn(
-            "h-8 px-2 sm:px-2.5 rounded-lg border inline-flex items-center gap-2 whitespace-nowrap transition-colors",
+            "h-8 px-2 rounded-lg border inline-flex items-center gap-1.5 whitespace-nowrap transition-colors",
             healthMeta.border
           )}
           title={`Schema Health Score: ${healthScore}/100`}
         >
-          <span className="text-[11px] font-medium text-[#A1A1AA] hidden xl:inline">
+          <span className="text-[11px] font-medium text-[#A1A1AA] hidden 2xl:inline">
             Health
           </span>
-          <div className="hidden sm:block w-8 h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+          <div className="hidden lg:block w-7 h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
             <div
               style={{ width: `${Math.max(4, healthScore)}%` }}
               className={cn("h-full rounded-full transition-all duration-300", healthMeta.bar)}
@@ -501,6 +503,7 @@ export function TopBar({
         {/* Auth Control */}
         <div className="hidden sm:block">
           <AuthButton
+            compact
             nextPath="/studio"
             onOpenWorkspaces={onOpenCloudWorkspaces}
             onSaveSnapshot={onSaveSnapshot}

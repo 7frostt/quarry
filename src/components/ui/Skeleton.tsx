@@ -24,7 +24,7 @@ export function StudioSkeletonShell() {
   return (
     <div
       aria-label="Loading Quarry Studio"
-      className="h-screen w-screen flex flex-col bg-[#050505] text-[#FAFAFA] overflow-hidden"
+      className="h-dvh w-full max-w-screen flex flex-col bg-[#050505] text-[#FAFAFA] overflow-hidden"
     >
       {/* TopBar Skeleton */}
       <div className="h-[52px] shrink-0 bg-[#0B0B0E] border-b border-white/[0.08] px-4 flex items-center justify-between gap-4">

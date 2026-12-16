@@ -105,7 +105,7 @@ export function InspectorPanel({
   return (
     <aside
       aria-label="Bottleneck and table inspector"
-      className="fixed inset-y-14 right-0 z-30 w-full sm:w-[392px] lg:static lg:inset-auto lg:w-[392px] shrink-0 bg-[#0B0B0E]/95 backdrop-blur-xl border-l border-white/[0.08] flex flex-col h-full overflow-hidden"
+      className="fixed top-14 bottom-0 right-0 z-30 w-full sm:w-[360px] lg:static lg:inset-auto lg:w-[356px] xl:w-[376px] shrink-0 bg-[#0B0B0E]/95 backdrop-blur-xl border-l border-white/[0.08] flex flex-col h-full min-h-0 overflow-hidden"
     >
       {/* Sleek Telemetry Header */}
       <div className="p-3.5 border-b border-white/[0.08] bg-white/[0.02] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] space-y-2.5 shrink-0">
@@ -168,17 +168,17 @@ export function InspectorPanel({
 
         {/* Storage, RAM & Index Write-Tax Telemetry Strip */}
         <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-[#050507] border border-white/[0.07] p-1.5 font-mono">
-          <div className="px-1.5 py-0.5">
-            <div className="text-[9.5px] uppercase text-[#71717A]">Table Heap</div>
-            <div className="text-[11px] font-semibold tabular-nums text-[#FAFAFA]">
+          <div className="min-w-0 px-1.5 py-0.5">
+            <div className="text-[9.5px] uppercase text-[#71717A] truncate">Table Heap</div>
+            <div className="text-[11px] font-semibold tabular-nums text-[#FAFAFA] truncate">
               {formatSizeMb(simulation.totalHeapMb)}
             </div>
           </div>
-          <div className="px-1.5 py-0.5 border-l border-white/[0.06]">
-            <div className="text-[9.5px] uppercase text-[#71717A]">Index Footprint</div>
+          <div className="min-w-0 px-1.5 py-0.5 border-l border-white/[0.06]">
+            <div className="text-[9.5px] uppercase text-[#71717A] truncate">Index Footprint</div>
             <div
               className={cn(
-                "text-[11px] font-semibold tabular-nums",
+                "text-[11px] font-semibold tabular-nums truncate",
                 simulation.indexToHeapRatioPct >= 50
                   ? "text-[#FBBF24]"
                   : "text-[#D4D4D8]"
@@ -187,11 +187,11 @@ export function InspectorPanel({
               +{formatSizeMb(simulation.totalIndexMb)}
             </div>
           </div>
-          <div className="px-1.5 py-0.5 border-l border-white/[0.06]">
-            <div className="text-[9.5px] uppercase text-[#71717A]">Write Tax</div>
+          <div className="min-w-0 px-1.5 py-0.5 border-l border-white/[0.06]">
+            <div className="text-[9.5px] uppercase text-[#71717A] truncate">Write Tax</div>
             <div
               className={cn(
-                "text-[11px] font-semibold tabular-nums",
+                "text-[11px] font-semibold tabular-nums truncate",
                 simulation.writeTaxPct >= 30
                   ? "text-[#FB7185]"
                   : simulation.writeTaxPct >= 18

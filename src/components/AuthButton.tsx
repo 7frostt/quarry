@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 interface AuthButtonProps {
   nextPath?: string;
   pillRounded?: boolean;
+  compact?: boolean;
   onOpenWorkspaces?: () => void;
   onSaveSnapshot?: () => void;
   onAuthNotice?: (message: string) => void;
@@ -17,6 +18,7 @@ interface AuthButtonProps {
 export function AuthButton({
   nextPath = "/studio",
   pillRounded = false,
+  compact = false,
   onOpenWorkspaces,
   onSaveSnapshot,
   onAuthNotice,
@@ -75,7 +77,8 @@ export function AuthButton({
       <div
         aria-hidden="true"
         className={cn(
-          "h-8 w-20 bg-white/[0.04] border border-white/[0.08] animate-pulse",
+          "h-8 bg-white/[0.04] border border-white/[0.08] animate-pulse",
+          compact ? "w-8 md:w-20" : "w-20",
           pillRounded ? "rounded-full" : "rounded-lg"
         )}
       />
@@ -89,8 +92,11 @@ export function AuthButton({
           type="button"
           whileTap={{ scale: 0.96 }}
           onClick={handleGoogleSignIn}
+          title="Sign in with Google"
+          aria-label="Sign in with Google"
           className={cn(
-            "h-8 px-2.5 sm:px-3 bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.09] hover:border-white/25 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 transition-colors",
+            "h-8 bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.09] hover:border-white/25 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors",
+            compact ? "px-2 sm:px-2.5" : "px-2.5 sm:px-3",
             pillRounded ? "rounded-full" : "rounded-lg"
           )}
         >
@@ -113,7 +119,7 @@ export function AuthButton({
               d="M12 6.01c1.47 0 2.79.51 3.83 1.5l2.87-2.87C16.95 2.99 14.7 2 12 2 8.12 2 4.76 4.21 3.12 7.43l3.4 2.62C7.29 7.73 9.45 6.01 12 6.01z"
             />
           </svg>
-          <span>Sign in</span>
+          <span className={compact ? "hidden md:inline" : undefined}>Sign in</span>
         </motion.button>
 
         <AnimatePresence>
@@ -149,7 +155,8 @@ export function AuthButton({
         aria-expanded={isMenuOpen}
         onClick={() => setIsMenuOpen((prev) => !prev)}
         className={cn(
-          "h-8 pl-1.5 pr-2.5 bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.1] text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-2 transition-colors max-w-[165px]",
+          "h-8 pl-1.5 pr-2.5 bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.1] text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-2 whitespace-nowrap transition-colors",
+          compact ? "max-w-[128px]" : "max-w-[165px]",
           pillRounded ? "rounded-full" : "rounded-lg"
         )}
       >
@@ -168,7 +175,9 @@ export function AuthButton({
             {displayName.slice(0, 1).toUpperCase()}
           </span>
         )}
-        <span className="truncate hidden sm:inline">{displayName}</span>
+        <span className={cn("truncate", compact ? "hidden lg:inline" : "hidden sm:inline")}>
+          {displayName}
+        </span>
       </button>
 
       <AnimatePresence>

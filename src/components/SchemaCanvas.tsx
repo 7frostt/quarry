@@ -250,15 +250,15 @@ export function SchemaCanvas({
         <Controls
           position="bottom-left"
           showInteractive={false}
-          className="!bottom-5 !left-5"
+          className="!bottom-3.5 !left-3.5"
         />
         {showMiniMap && (
           <MiniMap
             position="bottom-right"
             pannable
             zoomable
-            width={184}
-            height={118}
+            width={168}
+            height={108}
             bgColor="#09090D"
             nodeColor={getMiniMapNodeColor}
             nodeStrokeColor={getMiniMapNodeStroke}
@@ -267,7 +267,7 @@ export function SchemaCanvas({
             maskColor="rgba(5, 5, 8, 0.72)"
             maskStrokeColor="rgba(255, 255, 255, 0.22)"
             maskStrokeWidth={1.5}
-            className="!hidden xl:!block !bottom-20 !right-5 !bg-[#09090D]/90 !border !border-white/[0.08] !rounded-xl !overflow-hidden !shadow-2xl"
+            className="!hidden xl:!block !bottom-[68px] !right-4 !bg-[#09090D]/90 !border !border-white/[0.08] !rounded-xl !overflow-hidden !shadow-2xl"
           />
         )}
       </ReactFlow>

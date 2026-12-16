@@ -712,7 +712,7 @@ export function QuarryWorkspace({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="h-screen w-screen flex flex-col bg-[#050505] text-[#FAFAFA] overflow-hidden">
+      <div className="h-dvh w-full max-w-screen flex flex-col bg-[#050505] text-[#FAFAFA] overflow-hidden">
         <TopBar
           presets={PRESET_SCHEMAS}
           activePresetId={activePresetId}
@@ -739,10 +739,10 @@ export function QuarryWorkspace({
           onAuthNotice={(msg) => showToast(msg)}
         />
 
-        <main className="flex-1 min-h-0 flex relative overflow-hidden">
+        <main className="flex-1 min-h-0 min-w-0 w-full flex relative overflow-hidden">
           <section
             aria-label="Database schema diagram"
-            className="flex-1 min-w-0 h-full relative"
+            className="flex-1 min-w-0 min-h-0 h-full relative overflow-hidden"
           >
             <ReactFlowProvider>
               <SchemaCanvas
