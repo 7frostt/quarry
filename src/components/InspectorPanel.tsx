@@ -105,7 +105,7 @@ export function InspectorPanel({
   return (
     <aside
       aria-label="Bottleneck and table inspector"
-      className="fixed top-14 bottom-0 right-0 z-30 w-full sm:w-[360px] lg:static lg:inset-auto lg:w-[356px] xl:w-[376px] shrink-0 bg-[#0B0B0E]/95 backdrop-blur-xl border-l border-white/[0.08] flex flex-col h-full min-h-0 overflow-hidden"
+      className="fixed top-14 bottom-0 right-0 z-30 w-full sm:w-[340px] lg:static lg:inset-auto lg:w-[340px] xl:w-[380px] shrink-0 h-full min-h-0 flex flex-col overflow-hidden bg-[#0B0B0E]/95 backdrop-blur-xl border-l border-white/[0.08]"
     >
       {/* Sleek Telemetry Header */}
       <div className="p-3.5 border-b border-white/[0.08] bg-white/[0.02] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] space-y-2.5 shrink-0">

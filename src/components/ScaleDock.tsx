@@ -42,7 +42,7 @@ export function ScaleDock({
   const logValue = Math.log10(Math.max(1000, baseRowScale));
 
   return (
-    <div className="pointer-events-none absolute bottom-3.5 left-3 right-3 z-20 flex justify-center">
+    <div className="pointer-events-none absolute bottom-4 left-4 right-4 z-20 flex justify-center">
       <div className="pointer-events-auto bg-[#0B0B0E]/85 backdrop-blur-xl border border-white/[0.09] rounded-2xl lg:rounded-full px-3 py-2 lg:py-0 lg:h-11 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_16px_40px_rgba(0,0,0,0.85)] flex flex-col lg:flex-row items-stretch lg:items-center gap-2 xl:gap-3 max-w-full xl:max-w-max">
         {/* Inline Scale Label + Single-Line Telemetry + Slider */}
         <div className="flex items-center gap-3 min-w-0">

@@ -4,6 +4,7 @@ import { memo } from "react";
 import {
   BaseEdge,
   EdgeLabelRenderer,
+  Position,
   getSmoothStepPath,
   type EdgeProps,
 } from "@xyflow/react";
@@ -53,6 +54,22 @@ function RelationshipEdgeComponent({
           ? "#A1A1AA"
           : "#3F3F46";
 
+  const isLongHorizontalSkip =
+    sourcePosition === Position.Right &&
+    targetPosition === Position.Left &&
+    targetX - sourceX > 360;
+  const isLongVerticalSkip =
+    sourcePosition === Position.Bottom &&
+    targetPosition === Position.Top &&
+    targetY - sourceY > 360;
+
+  const badgeX = isLongHorizontalSkip ? targetX - 86 : labelX;
+  const badgeY = isLongHorizontalSkip
+    ? targetY + 14
+    : isLongVerticalSkip
+      ? targetY - 44
+      : labelY - 12;
+
   return (
     <>
       <BaseEdge
@@ -70,7 +87,7 @@ function RelationshipEdgeComponent({
           <div
             style={{
               position: "absolute",
-              transform: `translate(-50%, -50%) translate(${labelX}px,${labelY - 12}px)`,
+              transform: `translate(-50%, -50%) translate(${badgeX}px,${badgeY}px)`,
               pointerEvents: "none",
               zIndex: 20,
             }}

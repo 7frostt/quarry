@@ -43,6 +43,12 @@
 }
 
 @layer base {
+  html,
+  body {
+    width: 100%;
+    min-height: 100%;
+  }
+
   button:not(:disabled),
   a[href],
   summary,

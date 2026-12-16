@@ -35,9 +35,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${plusJakartaSans.variable} ${inter.variable} ${jetbrainsMono.variable} dark`}
+      className={`${plusJakartaSans.variable} ${inter.variable} ${jetbrainsMono.variable} dark w-full min-h-full`}
     >
-      <body className="min-h-screen overflow-x-hidden bg-[#050505] text-[#FAFAFA] font-sans antialiased selection:bg-white/20 selection:text-white">
+      <body className="w-full min-h-full overflow-x-hidden bg-[#050505] text-[#FAFAFA] font-sans antialiased selection:bg-white/20 selection:text-white">
         {children}
       </body>
     </html>
