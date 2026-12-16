@@ -7,11 +7,12 @@ export type BottleneckType =
   | "MISSING_COMPOSITE_INDEX"
   | "FULL_TABLE_SCAN"
   | "WRITE_AMPLIFICATION"
-  | "MISSING_PRIMARY_KEY";
+  | "MISSING_PRIMARY_KEY"
+  | "REDUNDANT_INDEX";
 
 export type Severity = "critical" | "high" | "medium";
 
-export type SchemaDialect = "postgres" | "prisma";
+export type SchemaDialect = "postgres" | "prisma" | "drizzle";
 
 export interface ColumnDef {
   name: string;
@@ -77,6 +78,8 @@ export interface BottleneckIssue {
   fixIndex?: IndexDef;
   dropIndexName?: string;
   affectedEdgeId?: string;
+  reclaimedMb?: number;
+  writeTaxDeltaPct?: number;
   isApplied: boolean;
 }
 
@@ -84,6 +87,7 @@ export interface TableMetrics {
   tableName: string;
   estimatedRows: number;
   estimatedSizeMb: number;
+  indexSizeMb: number;
   avgRowBytes: number;
   indexCount: number;
   estimatedLatencyMs: number;
@@ -106,6 +110,10 @@ export interface EdgeMetrics {
 export interface SimulationResult {
   baseRowScale: number;
   totalEstimatedRows: number;
+  totalHeapMb: number;
+  totalIndexMb: number;
+  indexToHeapRatioPct: number;
+  writeTaxPct: number;
   workload: WorkloadProfile;
   healthScore: number;
   baselineHealthScore: number;
@@ -121,23 +129,52 @@ export interface QueryPlanStep {
   nodeType: string;
   relation?: string;
   costRange: string;
+  costPct: number;
   rows: number;
+  rowsReturned: number;
   actualMs: number;
+  sharedBuffers: number;
   detail: string;
   depth: number;
   isWarning: boolean;
+}
+
+export type QueryScanType =
+  | "Seq Scan"
+  | "Index Scan"
+  | "Index Only Scan"
+  | "Bitmap Heap Scan"
+  | "Hash Join";
+
+export interface QueryPlanSnapshot {
+  scanType: QueryScanType;
+  estimatedRowsScanned: number;
+  rowsReturned: number;
+  estimatedTimeMs: number;
+  totalSharedBuffers: number;
+  status: HealthStatus;
+  steps: QueryPlanStep[];
+  rawExplainText: string;
+  notes: string;
 }
 
 export interface QuerySimulationResult {
   prompt: string;
   sql: string;
   planSummary: string;
-  scanType: "Seq Scan" | "Index Scan" | "Index Only Scan" | "Bitmap Heap Scan" | "Hash Join";
+  scanType: QueryScanType;
   estimatedRowsScanned: number;
+  rowsReturned: number;
   estimatedTimeMs: number;
+  totalSharedBuffers: number;
   status: HealthStatus;
   involvedTables: string[];
   steps: QueryPlanStep[];
+  rawExplainText: string;
+  beforePlan: QueryPlanSnapshot;
+  afterPlan: QueryPlanSnapshot;
+  speedupMultiplier: number;
+  bufferReductionPct: number;
   relatedIssueIds: string[];
   source: "deterministic" | "llm";
   notes: string;

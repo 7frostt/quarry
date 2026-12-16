@@ -768,6 +768,361 @@ function parsePrismaSchema(source: string, schemaName = "Prisma Schema"): ParseR
   };
 }
 
+function stripTsComments(src: string): string {
+  let out = "";
+  let inSingle = false;
+  let inDouble = false;
+  let inBacktick = false;
+  let inLine = false;
+  let inBlock = false;
+
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    const next = src[i + 1];
+
+    if (inLine) {
+      if (ch === "\n") {
+        inLine = false;
+        out += "\n";
+      }
+      continue;
+    }
+    if (inBlock) {
+      if (ch === "*" && next === "/") {
+        inBlock = false;
+        i++;
+      } else if (ch === "\n") {
+        out += "\n";
+      }
+      continue;
+    }
+
+    if (!inSingle && !inDouble && !inBacktick) {
+      if (ch === "/" && next === "/") {
+        inLine = true;
+        i++;
+        continue;
+      }
+      if (ch === "/" && next === "*") {
+        inBlock = true;
+        i++;
+        continue;
+      }
+    }
+
+    if (ch === "'" && !inDouble && !inBacktick) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle && !inBacktick) inDouble = !inDouble;
+    else if (ch === "`" && !inSingle && !inDouble) inBacktick = !inBacktick;
+
+    out += ch;
+  }
+
+  return out;
+}
+
+function extractBalancedBraces(text: string, openIndex: number): { content: string; endIndex: number } | null {
+  if (text[openIndex] !== "{") return null;
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inBacktick = false;
+
+  for (let i = openIndex; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "'" && !inDouble && !inBacktick) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle && !inBacktick) inDouble = !inDouble;
+    else if (ch === "`" && !inSingle && !inDouble) inBacktick = !inBacktick;
+    else if (!inSingle && !inDouble && !inBacktick) {
+      if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          return { content: text.slice(openIndex + 1, i), endIndex: i };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function mapDrizzleBuilderToPg(builder: string, args: string): string {
+  switch (builder) {
+    case "uuid":
+      return "UUID";
+    case "serial":
+      return "SERIAL";
+    case "bigserial":
+      return "BIGSERIAL";
+    case "smallserial":
+      return "SMALLSERIAL";
+    case "integer":
+      return "INTEGER";
+    case "bigint":
+      return "BIGINT";
+    case "smallint":
+      return "SMALLINT";
+    case "varchar": {
+      const lenMatch = args.match(/length\s*:\s*(\d+)/);
+      return lenMatch ? `VARCHAR(${lenMatch[1]})` : "VARCHAR(255)";
+    }
+    case "char": {
+      const lenMatch = args.match(/length\s*:\s*(\d+)/);
+      return lenMatch ? `CHAR(${lenMatch[1]})` : "CHAR(8)";
+    }
+    case "text":
+      return "TEXT";
+    case "boolean":
+      return "BOOLEAN";
+    case "timestamp":
+      return "TIMESTAMPTZ";
+    case "date":
+      return "DATE";
+    case "jsonb":
+      return "JSONB";
+    case "json":
+      return "JSON";
+    case "numeric":
+    case "decimal":
+      return "NUMERIC(12,2)";
+    case "doublePrecision":
+      return "DOUBLE PRECISION";
+    case "real":
+      return "REAL";
+    default:
+      return builder.toUpperCase();
+  }
+}
+
+function parseDrizzleSchema(source: string, schemaName = "Drizzle ORM Schema"): ParseResult {
+  const cleaned = stripTsComments(source);
+  const errors: ParseError[] = [];
+  const warnings: string[] = [];
+
+  const varToTable = new Map<string, string>();
+  const propToColumnByTable = new Map<string, Map<string, string>>();
+  const tablesMap = new Map<string, TableDef>();
+  const pendingRefs: {
+    srcTable: string;
+    srcCol: string;
+    targetVar: string;
+    targetProp: string;
+  }[] = [];
+  const pendingIndexBlocks: { tableName: string; aliasParam: string; blockText: string }[] = [];
+
+  const pgTableRegex =
+    /(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*pgTable\s*\(/g;
+  let match: RegExpExecArray | null;
+
+  while ((match = pgTableRegex.exec(cleaned)) !== null) {
+    const varName = match[1];
+    const startLine = lineNumberAt(cleaned, match.index);
+    const openParen = cleaned.indexOf("(", match.index + match[0].length - 1);
+    const callArgs = extractBalancedParens(cleaned, openParen);
+
+    if (!callArgs) {
+      errors.push({ line: startLine, message: `Unclosed pgTable(...) call for "${varName}".` });
+      continue;
+    }
+
+    const argsText = callArgs.content;
+    const tableNameMatch = argsText.match(/^\s*["'`]([^"'`]+)["'`]\s*,/);
+    if (!tableNameMatch) {
+      errors.push({ line: startLine, message: `Missing table name string in pgTable("${varName}").` });
+      pgTableRegex.lastIndex = callArgs.endIndex + 1;
+      continue;
+    }
+
+    const tableName = tableNameMatch[1];
+    varToTable.set(varName, tableName);
+
+    const openBrace = argsText.indexOf("{", tableNameMatch[0].length);
+    const colBlock = openBrace !== -1 ? extractBalancedBraces(argsText, openBrace) : null;
+    if (!colBlock) {
+      errors.push({ line: startLine, message: `Missing columns object in pgTable("${tableName}").` });
+      pgTableRegex.lastIndex = callArgs.endIndex + 1;
+      continue;
+    }
+
+    const columns: ColumnDef[] = [];
+    const indexes: IndexDef[] = [];
+    const propMap = new Map<string, string>();
+
+    const entries = splitTopLevelCommas(colBlock.content);
+    for (const entry of entries) {
+      const trimmed = entry.trim();
+      if (!trimmed) continue;
+
+      const colonIdx = trimmed.indexOf(":");
+      if (colonIdx === -1) continue;
+
+      const propName = trimmed.slice(0, colonIdx).trim().replace(/^["']|["']$/g, "");
+      const expr = trimmed.slice(colonIdx + 1).trim();
+
+      const builderMatch = expr.match(
+        /^([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*["'`]([^"'`]+)["'`]([^)]*)\)/
+      );
+      if (!builderMatch) continue;
+
+      const builder = builderMatch[1];
+      const colName = builderMatch[2];
+      const builderArgs = builderMatch[3] ?? "";
+      propMap.set(propName, colName);
+
+      const chain = expr.slice(builderMatch[0].length);
+      const isPrimaryKey = /\.primaryKey\s*\(/.test(chain);
+      const isUnique = /\.unique\s*\(/.test(chain);
+      const nullable = !/\.notNull\s*\(/.test(chain) && !isPrimaryKey;
+
+      const refMatch = chain.match(
+        /\.references\s*\(\s*\(\s*\)\s*=>\s*([A-Za-z_$][A-Za-z0-9_$]*)\.([A-Za-z_$][A-Za-z0-9_$]*)/
+      );
+      let isForeignKey = false;
+      if (refMatch) {
+        isForeignKey = true;
+        pendingRefs.push({
+          srcTable: tableName,
+          srcCol: colName,
+          targetVar: refMatch[1],
+          targetProp: refMatch[2],
+        });
+      }
+
+      if (isPrimaryKey) {
+        indexes.push({
+          name: `${tableName}_pkey`,
+          table: tableName,
+          columns: [colName],
+          unique: true,
+          isPrimary: true,
+        });
+      } else if (isUnique) {
+        indexes.push({
+          name: `${tableName}_${colName}_key`,
+          table: tableName,
+          columns: [colName],
+          unique: true,
+        });
+      }
+
+      columns.push({
+        name: colName,
+        type: mapDrizzleBuilderToPg(builder, builderArgs),
+        nullable,
+        isPrimaryKey,
+        isUnique,
+        isForeignKey,
+        isIndexed: isPrimaryKey || isUnique,
+      });
+    }
+
+    propToColumnByTable.set(tableName, propMap);
+    tablesMap.set(tableName, {
+      name: tableName,
+      columns,
+      indexes,
+      rowMultiplier: 1,
+      avgRowBytes: 24,
+      hasWidePayload: false,
+    });
+
+    // Optional 3rd argument: (table) => ({ ... }) or (table) => [ ... ]
+    const restAfterCols = argsText.slice(colBlock.endIndex + 1).trim();
+    if (restAfterCols.startsWith(",")) {
+      const idxExpr = restAfterCols.slice(1).trim();
+      const arrowMatch = idxExpr.match(/^\(?\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\)?\s*=>\s*([\s\S]+)$/);
+      if (arrowMatch) {
+        pendingIndexBlocks.push({
+          tableName,
+          aliasParam: arrowMatch[1],
+          blockText: arrowMatch[2],
+        });
+      }
+    }
+
+    pgTableRegex.lastIndex = callArgs.endIndex + 1;
+  }
+
+  // Resolve 3rd-arg table-level index(...) / uniqueIndex(...)
+  for (const idxBlock of pendingIndexBlocks) {
+    const table = tablesMap.get(idxBlock.tableName);
+    const propMap = propToColumnByTable.get(idxBlock.tableName);
+    if (!table || !propMap) continue;
+
+    const idxRegex = /(uniqueIndex|index)\s*\(\s*["'`]([^"'`]+)["'`]\s*\)\s*\.on\s*\(([^)]+)\)/g;
+    let idxMatch: RegExpExecArray | null;
+    while ((idxMatch = idxRegex.exec(idxBlock.blockText)) !== null) {
+      const unique = idxMatch[1] === "uniqueIndex";
+      const idxName = idxMatch[2];
+      const cols = idxMatch[3]
+        .split(",")
+        .map((arg) => {
+          const prop = arg.trim().split(".").pop()?.trim() ?? "";
+          return propMap.get(prop) ?? prop;
+        })
+        .filter(Boolean);
+
+      if (cols.length > 0) {
+        table.indexes.push({
+          name: idxName,
+          table: table.name,
+          columns: cols,
+          unique,
+        });
+      }
+    }
+  }
+
+  // Resolve .references(() => targetVar.targetProp)
+  const foreignKeys: ForeignKeyDef[] = [];
+  const seenFkIds = new Set<string>();
+  for (const ref of pendingRefs) {
+    const tgtTable = varToTable.get(ref.targetVar) ?? ref.targetVar;
+    const tgtProps = propToColumnByTable.get(tgtTable);
+    const tgtCol = tgtProps?.get(ref.targetProp) ?? ref.targetProp;
+    const id = `fk:${ref.srcTable}.${ref.srcCol}->${tgtTable}.${tgtCol}`;
+
+    if (tablesMap.has(tgtTable) && !seenFkIds.has(id)) {
+      seenFkIds.add(id);
+      foreignKeys.push({
+        id,
+        sourceTable: ref.srcTable,
+        sourceColumn: ref.srcCol,
+        targetTable: tgtTable,
+        targetColumn: tgtCol,
+      });
+    } else if (!tablesMap.has(tgtTable)) {
+      warnings.push(
+        `Reference ${ref.srcTable}.${ref.srcCol} points to external table "${tgtTable}".`
+      );
+    }
+  }
+
+  if (tablesMap.size === 0 && errors.length === 0) {
+    errors.push({
+      line: 1,
+      message: "No Drizzle pgTable(...) definitions found.",
+    });
+  }
+
+  const tables = Array.from(tablesMap.values()).map(finalizeTableStats);
+
+  return {
+    schema:
+      tables.length > 0
+        ? {
+            name: schemaName,
+            dialect: "drizzle",
+            tables,
+            foreignKeys,
+            rawSource: source,
+          }
+        : null,
+    errors,
+    warnings,
+    dialect: "drizzle",
+  };
+}
+
 export function parseSchema(
   source: string,
   explicitDialect: SchemaDialect | "auto" = "auto",
@@ -778,7 +1133,12 @@ export function parseSchema(
     if (!trimmed) {
       return {
         schema: null,
-        errors: [{ line: 1, message: "Schema input is empty. Paste PostgreSQL DDL or Prisma models." }],
+        errors: [
+          {
+            line: 1,
+            message: "Schema input is empty. Paste PostgreSQL DDL, Prisma models, or Drizzle pgTable code.",
+          },
+        ],
         warnings: [],
         dialect: explicitDialect === "auto" ? "postgres" : explicitDialect,
       };
@@ -787,10 +1147,15 @@ export function parseSchema(
     const detectedDialect: SchemaDialect =
       explicitDialect !== "auto"
         ? explicitDialect
-        : /\bmodel\s+[A-Za-z_][A-Za-z0-9_]*\s*\{/.test(trimmed)
-          ? "prisma"
-          : "postgres";
+        : /\bpgTable\s*\(/.test(trimmed)
+          ? "drizzle"
+          : /\bmodel\s+[A-Za-z_][A-Za-z0-9_]*\s*\{/.test(trimmed)
+            ? "prisma"
+            : "postgres";
 
+    if (detectedDialect === "drizzle") {
+      return parseDrizzleSchema(source, schemaName ?? "Drizzle ORM Schema");
+    }
     if (detectedDialect === "prisma") {
       return parsePrismaSchema(source, schemaName ?? "Custom Prisma Schema");
     }

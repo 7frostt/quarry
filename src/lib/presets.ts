@@ -235,3 +235,105 @@ model UsageEvent {
   @@map("usage_events")
 }
 `;
+
+export const DRIZZLE_EXAMPLE_SCHEMA = `// Drizzle ORM (PostgreSQL) Example - SaaS Telemetry & Billing
+import { pgTable, uuid, varchar, integer, text, timestamp, jsonb, index } from "drizzle-orm/pg-core";
+
+export const accounts = pgTable("accounts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  slug: varchar("slug", { length: 120 }).notNull().unique(),
+  planTier: varchar("plan_tier", { length: 32 }).notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const apiKeys = pgTable("api_keys", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").notNull().references(() => accounts.id),
+  label: varchar("label", { length: 120 }).notNull(),
+  keyHash: varchar("key_hash", { length: 128 }).notNull().unique(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("idx_api_keys_account_id").on(t.accountId),
+]);
+
+export const invoices = pgTable("invoices", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").notNull().references(() => accounts.id),
+  status: varchar("status", { length: 32 }).notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  metadata: jsonb("metadata").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const webhookEvents = pgTable("webhook_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").notNull().references(() => accounts.id),
+  eventType: varchar("event_type", { length: 80 }).notNull(),
+  payload: jsonb("payload").notNull(),
+  errorDetail: text("error_detail"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+`;
+
+export interface DangerousMigrationPreset {
+  id: string;
+  label: string;
+  description: string;
+  sql: string;
+}
+
+export const DANGEROUS_MIGRATION_PRESETS: DangerousMigrationPreset[] = [
+  {
+    id: "blocking-index",
+    label: "Blocking Index + FK",
+    description: "SHARE lock blocking writes & full FK validation scan",
+    sql: `CREATE INDEX idx_orders_customer_id ON orders (customer_id);
+
+ALTER TABLE order_items
+  ADD CONSTRAINT fk_order_items_order
+  FOREIGN KEY (order_id) REFERENCES orders (id);`,
+  },
+  {
+    id: "not-null-backfill",
+    label: "NOT NULL Backfill Lock",
+    description: "ACCESS EXCLUSIVE lock rewriting rows without lock_timeout",
+    sql: `ALTER TABLE audit_logs ADD COLUMN tenant_region VARCHAR(32) NOT NULL;
+ALTER TABLE tasks ADD COLUMN external_ref VARCHAR(120) NOT NULL;`,
+  },
+  {
+    id: "column-type-rewrite",
+    label: "Varchar-to-Text Rewrite",
+    description: "Full table rewrite blocking all reads and writes",
+    sql: `ALTER TABLE orders ALTER COLUMN status TYPE VARCHAR(128);
+ALTER TABLE payments ALTER COLUMN provider TYPE TEXT;`,
+  },
+];
+
+export interface GitHubSampleRepo {
+  id: string;
+  label: string;
+  url: string;
+  dialectLabel: string;
+}
+
+export const GITHUB_SAMPLE_REPOS: GitHubSampleRepo[] = [
+  {
+    id: "vercel-subscriptions",
+    label: "vercel/nextjs-subscription-payments",
+    url: "https://github.com/vercel/nextjs-subscription-payments/blob/main/schema.sql",
+    dialectLabel: "SQL",
+  },
+  {
+    id: "prisma-saas",
+    label: "Cal.com / Prisma SaaS Sample",
+    url: "https://github.com/calcom/cal.com/blob/main/packages/prisma/schema.prisma",
+    dialectLabel: "Prisma",
+  },
+  {
+    id: "drizzle-starter",
+    label: "Load Local Drizzle TS Example",
+    url: "local://drizzle-example",
+    dialectLabel: "Drizzle TS",
+  },
+];
+

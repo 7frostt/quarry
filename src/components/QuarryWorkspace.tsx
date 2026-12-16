@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MotionConfig } from "framer-motion";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { ReactFlowProvider } from "@xyflow/react";
+import { toPng } from "html-to-image";
 
 import { Skeleton } from "@/components/ui/Skeleton";
 import { TopBar } from "@/components/TopBar";
@@ -10,18 +11,36 @@ import { SchemaCanvas } from "@/components/SchemaCanvas";
 import { QueryBar } from "@/components/QueryBar";
 import { ScaleDock } from "@/components/ScaleDock";
 import { InspectorPanel } from "@/components/InspectorPanel";
-import { SchemaEditorModal } from "@/components/SchemaEditorModal";
+import { ExplainPlanDrawer } from "@/components/ExplainPlanDrawer";
+import { CommandPalette } from "@/components/CommandPalette";
+import {
+  SchemaEditorModal,
+  type SchemaModalTab,
+} from "@/components/SchemaEditorModal";
 import { MigrationExportModal } from "@/components/MigrationExportModal";
 import { PRESET_SCHEMAS } from "@/lib/presets";
 import { parseSchema } from "@/lib/parser";
 import { runSimulation } from "@/lib/costEngine";
 import { computeDagreLayout } from "@/lib/layout";
-import { simulateQuery, type ParsedQueryIntent } from "@/lib/querySimulator";
+import {
+  buildBottleneckQueryPrompt,
+  simulateQuery,
+  type ParsedQueryIntent,
+} from "@/lib/querySimulator";
+import { decodeShareHash, encodeShareHash } from "@/lib/shareUrl";
+import { generatePrAuditMarkdown } from "@/lib/prMarkdown";
 import type {
+  BottleneckIssue,
+  IndexDef,
   QuerySimulationResult,
   SchemaModel,
   WorkloadProfile,
 } from "@/types/schema";
+
+interface FixHistorySnapshot {
+  appliedFixIds: string[];
+  customIndexes: IndexDef[];
+}
 
 function resolvePreset(presetId?: string) {
   if (!presetId) return PRESET_SCHEMAS[0];
@@ -73,6 +92,10 @@ export function QuarryWorkspace({
   const [baseRowScale, setBaseRowScale] = useState<number>(initialBaseScale);
   const [workload, setWorkload] = useState<WorkloadProfile>("balanced");
   const [appliedFixIds, setAppliedFixIds] = useState<Set<string>>(() => new Set());
+  const [customIndexes, setCustomIndexes] = useState<IndexDef[]>([]);
+  const [undoStack, setUndoStack] = useState<FixHistorySnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<FixHistorySnapshot[]>([]);
+
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
   const [hoveredTable, setHoveredTable] = useState<string | null>(null);
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
@@ -89,16 +112,63 @@ export function QuarryWorkspace({
   const [showMiniMap, setShowMiniMap] = useState<boolean>(false);
 
   const [isInspectorOpen, setIsInspectorOpen] = useState<boolean>(true);
-  const [isEditorOpen, setIsEditorOpen] = useState<boolean>(false);
+  const [editorState, setEditorState] = useState<{
+    open: boolean;
+    tab: SchemaModalTab;
+  }>({ open: false, tab: "editor" });
   const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
+  const [isPaletteOpen, setIsPaletteOpen] = useState<boolean>(false);
   const [isSwitchingPreset, setIsSwitchingPreset] = useState<boolean>(false);
+  const [shareCopied, setShareCopied] = useState<boolean>(false);
+  const [toast, setToast] = useState<{ message: string; canUndo?: boolean } | null>(null);
+
   const switchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     return () => {
       if (switchTimerRef.current) clearTimeout(switchTimerRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  const showToast = useCallback((message: string, canUndo = false) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ message, canUndo });
+    toastTimerRef.current = setTimeout(() => setToast(null), 2800);
+  }, []);
+
+  // Hydrate shared #q=... state if present in URL on mount
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const hash = window.location.hash;
+    if (!hash || !hash.includes("q=")) return;
+    const decoded = decodeShareHash(hash);
+    if (!decoded) return;
+
+    const parsed = parseSchema(decoded.source, decoded.dialect, decoded.schemaName);
+    if (!parsed.schema) return;
+
+    queueMicrotask(() => {
+      if (decoded.presetId && PRESET_SCHEMAS.some((p) => p.id === decoded.presetId)) {
+        setActivePresetId(decoded.presetId);
+        setIsCustomSchema(false);
+      } else {
+        setIsCustomSchema(true);
+      }
+      setSchema(parsed.schema!);
+      setBaseRowScale(decoded.baseRowScale);
+      setWorkload(decoded.workload);
+      setAppliedFixIds(new Set(decoded.appliedFixIds));
+      setCustomIndexes(decoded.customIndexes);
+      setNodePositions(
+        computeDagreLayout(parsed.schema!.tables, parsed.schema!.foreignKeys, "LR")
+      );
+      setLayoutTrigger((n) => n + 1);
+      showToast("Restored shared schema state");
+    });
+  }, [showToast]);
 
   const [activeQueryPrompt, setActiveQueryPrompt] = useState<string | null>(null);
   const [activeQueryOverride, setActiveQueryOverride] = useState<{
@@ -109,8 +179,8 @@ export function QuarryWorkspace({
   const [queryError, setQueryError] = useState<string | null>(null);
 
   const simulation = useMemo(() => {
-    return runSimulation(schema, baseRowScale, workload, appliedFixIds);
-  }, [schema, baseRowScale, workload, appliedFixIds]);
+    return runSimulation(schema, baseRowScale, workload, appliedFixIds, customIndexes);
+  }, [schema, baseRowScale, workload, appliedFixIds, customIndexes]);
 
   const queryResult: QuerySimulationResult | null = useMemo(() => {
     if (!activeQueryPrompt) return null;
@@ -130,6 +200,78 @@ export function QuarryWorkspace({
 
   const exampleQueries = isCustomSchema ? [] : activePreset.exampleQueries;
 
+  const commitFixState = useCallback(
+    (nextFixIds: Set<string>, nextCustomIndexes: IndexDef[], toastMsg?: string) => {
+      setUndoStack((prev) => [
+        ...prev.slice(-24),
+        {
+          appliedFixIds: Array.from(appliedFixIds),
+          customIndexes,
+        },
+      ]);
+      setRedoStack([]);
+      setAppliedFixIds(nextFixIds);
+      setCustomIndexes(nextCustomIndexes);
+      if (toastMsg) showToast(toastMsg, true);
+    },
+    [appliedFixIds, customIndexes, showToast]
+  );
+
+  const handleUndo = useCallback(() => {
+    if (undoStack.length === 0) return;
+    const prevSnapshot = undoStack[undoStack.length - 1];
+    setRedoStack((prev) => [
+      ...prev.slice(-24),
+      { appliedFixIds: Array.from(appliedFixIds), customIndexes },
+    ]);
+    setUndoStack((prev) => prev.slice(0, -1));
+    setAppliedFixIds(new Set(prevSnapshot.appliedFixIds));
+    setCustomIndexes(prevSnapshot.customIndexes);
+    showToast("Undid last index change");
+  }, [undoStack, appliedFixIds, customIndexes, showToast]);
+
+  const handleRedo = useCallback(() => {
+    if (redoStack.length === 0) return;
+    const nextSnapshot = redoStack[redoStack.length - 1];
+    setUndoStack((prev) => [
+      ...prev.slice(-24),
+      { appliedFixIds: Array.from(appliedFixIds), customIndexes },
+    ]);
+    setRedoStack((prev) => prev.slice(0, -1));
+    setAppliedFixIds(new Set(nextSnapshot.appliedFixIds));
+    setCustomIndexes(nextSnapshot.customIndexes);
+    showToast("Redid index change");
+  }, [redoStack, appliedFixIds, customIndexes, showToast]);
+
+  // Global keyboard shortcuts: Cmd/Ctrl+K (Command Palette), Cmd/Ctrl+Z (Undo), Cmd/Ctrl+Shift+Z (Redo)
+  useEffect(() => {
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTextField =
+        target?.tagName === "TEXTAREA" ||
+        (target?.tagName === "INPUT" &&
+          (target as HTMLInputElement).type !== "range");
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setIsPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !isTextField) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleGlobalKey);
+    return () => window.removeEventListener("keydown", handleGlobalKey);
+  }, [handleUndo, handleRedo]);
+
   const handleSelectPreset = useCallback(
     (presetId: string) => {
       const preset = PRESET_SCHEMAS.find((p) => p.id === presetId);
@@ -141,6 +283,9 @@ export function QuarryWorkspace({
       setIsCustomSchema(false);
       setSchema(parsed.schema);
       setAppliedFixIds(new Set());
+      setCustomIndexes([]);
+      setUndoStack([]);
+      setRedoStack([]);
       setSelectedTable(null);
       setHoveredTable(null);
       setHoveredEdgeId(null);
@@ -165,6 +310,9 @@ export function QuarryWorkspace({
       setIsCustomSchema(true);
       setSchema(nextSchema);
       setAppliedFixIds(new Set());
+      setCustomIndexes([]);
+      setUndoStack([]);
+      setRedoStack([]);
       setSelectedTable(null);
       setHoveredTable(null);
       setHoveredEdgeId(null);
@@ -175,8 +323,9 @@ export function QuarryWorkspace({
         computeDagreLayout(nextSchema.tables, nextSchema.foreignKeys, layoutDirection)
       );
       setLayoutTrigger((n) => n + 1);
+      showToast(`Loaded ${nextSchema.name}`);
     },
-    [layoutDirection]
+    [layoutDirection, showToast]
   );
 
   const handleAutoLayout = useCallback(
@@ -204,41 +353,84 @@ export function QuarryWorkspace({
   }, []);
 
   const handleFocusTable = useCallback((tableName: string) => {
+    setSelectedTable(tableName);
     setFocusTableRequest((prev) => ({
       table: tableName,
       seq: (prev?.seq ?? 0) + 1,
     }));
   }, []);
 
-  const handleToggleFix = useCallback((issueId: string) => {
-    setAppliedFixIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(issueId)) {
+  const handleToggleFix = useCallback(
+    (issueId: string) => {
+      const next = new Set(appliedFixIds);
+      const removing = next.has(issueId);
+      if (removing) {
         next.delete(issueId);
       } else {
         next.add(issueId);
       }
-      return next;
-    });
-  }, []);
+      commitFixState(
+        next,
+        customIndexes,
+        removing ? "Reverted fix" : "Applied virtual fix"
+      );
+    },
+    [appliedFixIds, customIndexes, commitFixState]
+  );
+
+  const handleToggleColumnIndex = useCallback(
+    (tableName: string, columnName: string) => {
+      const idxName = `idx_${tableName}_${columnName}_manual`;
+      const exists = customIndexes.some(
+        (i) => i.table === tableName && i.columns[0]?.toLowerCase() === columnName.toLowerCase()
+      );
+      if (exists) {
+        const nextCustom = customIndexes.filter(
+          (i) =>
+            !(
+              i.table === tableName &&
+              i.columns[0]?.toLowerCase() === columnName.toLowerCase()
+            )
+        );
+        commitFixState(appliedFixIds, nextCustom, `Removed index on ${tableName}.${columnName}`);
+      } else {
+        const nextCustom: IndexDef[] = [
+          ...customIndexes,
+          {
+            name: idxName,
+            table: tableName,
+            columns: [columnName],
+            unique: false,
+            isVirtual: true,
+          },
+        ];
+        commitFixState(appliedFixIds, nextCustom, `Indexed ${tableName}.${columnName}`);
+      }
+    },
+    [appliedFixIds, customIndexes, commitFixState]
+  );
 
   const handleApplyAll = useCallback(() => {
-    setAppliedFixIds(new Set(simulation.issues.map((i) => i.id)));
-  }, [simulation.issues]);
+    const actionableIds = simulation.issues
+      .filter((i) => i.type !== "REDUNDANT_INDEX")
+      .map((i) => i.id);
+    commitFixState(new Set(actionableIds), customIndexes, "Applied all recommended fixes");
+  }, [simulation.issues, customIndexes, commitFixState]);
 
   const handleRevertAll = useCallback(() => {
-    setAppliedFixIds(new Set());
-  }, []);
+    commitFixState(new Set(), [], "Reset all virtual indexes");
+  }, [commitFixState]);
 
-  const handleApplyRelatedFixes = useCallback((issueIds: string[]) => {
-    setAppliedFixIds((prev) => {
-      const next = new Set(prev);
+  const handleApplyRelatedFixes = useCallback(
+    (issueIds: string[]) => {
+      const next = new Set(appliedFixIds);
       for (const id of issueIds) {
         next.add(id);
       }
-      return next;
-    });
-  }, []);
+      commitFixState(next, customIndexes, `Applied ${issueIds.length} query fix(es)`);
+    },
+    [appliedFixIds, customIndexes, commitFixState]
+  );
 
   const handleRunQuery = useCallback(
     async (prompt: string) => {
@@ -279,11 +471,123 @@ export function QuarryWorkspace({
     [schema, baseRowScale, workload, appliedFixIds]
   );
 
+  const handleInspectPlan = useCallback(
+    (issue: BottleneckIssue) => {
+      const prompt = buildBottleneckQueryPrompt(issue);
+      handleRunQuery(prompt);
+    },
+    [handleRunQuery]
+  );
+
   const handleClearQuery = useCallback(() => {
     setActiveQueryPrompt(null);
     setActiveQueryOverride(null);
     setQueryError(null);
   }, []);
+
+  const handleShareLink = useCallback(async () => {
+    const hash = encodeShareHash({
+      v: 2,
+      source: schema.rawSource,
+      schemaName: schema.name,
+      dialect: schema.dialect,
+      baseRowScale,
+      workload,
+      appliedFixIds: Array.from(appliedFixIds),
+      customIndexes,
+      presetId: isCustomSchema ? undefined : activePresetId,
+    });
+
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${hash}`);
+      const fullUrl = window.location.href;
+      try {
+        await navigator.clipboard.writeText(fullUrl);
+      } catch {
+        // Ignore clipboard failure
+      }
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 1800);
+      showToast("Shareable link copied to clipboard");
+    }
+  }, [
+    schema,
+    baseRowScale,
+    workload,
+    appliedFixIds,
+    customIndexes,
+    isCustomSchema,
+    activePresetId,
+    showToast,
+  ]);
+
+  const handleCopyPrMarkdown = useCallback(async () => {
+    const md = generatePrAuditMarkdown(schema, simulation);
+    try {
+      await navigator.clipboard.writeText(md);
+      showToast("Copied GitHub PR Audit Markdown");
+    } catch {
+      showToast("Clipboard unavailable for PR Markdown");
+    }
+  }, [schema, simulation, showToast]);
+
+  const handleExportPng = useCallback(async () => {
+    if (!canvasRef.current) return;
+    try {
+      const dataUrl = await toPng(canvasRef.current, {
+        backgroundColor: "#050505",
+        pixelRatio: 2,
+        filter: (node) => {
+          if (node instanceof HTMLElement) {
+            if (node.classList.contains("react-flow__controls")) return false;
+            if (node.classList.contains("react-flow__minimap")) return false;
+          }
+          return true;
+        },
+      });
+
+      // Composite high-DPI PNG with crisp Quarry watermark footer
+      const img = new Image();
+      img.onload = () => {
+        const outCanvas = document.createElement("canvas");
+        const footerH = 44;
+        outCanvas.width = img.width;
+        outCanvas.height = img.height + footerH;
+        const ctx = outCanvas.getContext("2d");
+        if (!ctx) return;
+
+        ctx.fillStyle = "#050505";
+        ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+        ctx.drawImage(img, 0, 0);
+
+        ctx.fillStyle = "#0B0B0E";
+        ctx.fillRect(0, img.height, outCanvas.width, footerH);
+        ctx.strokeStyle = "rgba(255,255,255,0.12)";
+        ctx.beginPath();
+        ctx.moveTo(0, img.height + 0.5);
+        ctx.lineTo(outCanvas.width, img.height + 0.5);
+        ctx.stroke();
+
+        ctx.fillStyle = "#A1A1AA";
+        ctx.font = "600 18px monospace";
+        ctx.fillText(
+          `Quarry ERD · ${schema.name} · Health ${simulation.healthScore}/100`,
+          24,
+          img.height + 28
+        );
+
+        const link = document.createElement("a");
+        const slug = schema.name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+        link.download = `quarry_${slug}_erd.png`;
+        link.href = outCanvas.toDataURL("image/png");
+        link.click();
+        showToast("Exported high-DPI ERD snapshot (.png)");
+      };
+      img.src = dataUrl;
+    } catch {
+      showToast("Failed to render ERD PNG snapshot");
+    }
+  }, [schema.name, simulation.healthScore, showToast]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -292,11 +596,17 @@ export function QuarryWorkspace({
           presets={PRESET_SCHEMAS}
           activePresetId={activePresetId}
           isCustomSchema={isCustomSchema}
+          customSchemaName={schema.name}
           tableCount={schema.tables.length}
           presetTableCounts={PRESET_TABLE_COUNTS}
           onSelectPreset={handleSelectPreset}
-          onOpenEditor={() => setIsEditorOpen(true)}
-          onOpenExport={() => setIsExportOpen(true)}
+          onOpenEditor={() => setEditorState({ open: true, tab: "editor" })}
+          onOpenGitHubImport={() => setEditorState({ open: true, tab: "github" })}
+          onOpenExportSql={() => setIsExportOpen(true)}
+          onCopyPrMarkdown={handleCopyPrMarkdown}
+          onExportPng={handleExportPng}
+          onShareLink={handleShareLink}
+          shareCopied={shareCopied}
           appliedCount={simulation.appliedCount}
           healthScore={simulation.healthScore}
           isInspectorOpen={isInspectorOpen}
@@ -310,6 +620,7 @@ export function QuarryWorkspace({
           >
             <ReactFlowProvider>
               <SchemaCanvas
+                canvasRef={canvasRef}
                 schema={schema}
                 simulation={simulation}
                 nodePositions={nodePositions}
@@ -323,19 +634,32 @@ export function QuarryWorkspace({
                 showMiniMap={showMiniMap}
                 layoutDirection={layoutDirection}
                 layoutTrigger={layoutTrigger}
+                customIndexes={customIndexes}
+                onToggleColumnIndex={handleToggleColumnIndex}
               />
             </ReactFlowProvider>
 
             <QueryBar
               key={`${activePresetId}-${isCustomSchema ? schema.name : "preset"}`}
               exampleQueries={exampleQueries}
-              queryResult={queryResult}
+              hasActivePlan={Boolean(queryResult)}
               isLoading={isQueryLoading}
               errorMessage={queryError}
               onRunQuery={handleRunQuery}
               onClearQuery={handleClearQuery}
-              onApplyRelatedFixes={handleApplyRelatedFixes}
+              onOpenCommandPalette={() => setIsPaletteOpen(true)}
             />
+
+            <AnimatePresence>
+              {queryResult && (
+                <ExplainPlanDrawer
+                  key={queryResult.prompt}
+                  queryResult={queryResult}
+                  onClose={handleClearQuery}
+                  onApplyRelatedFixes={handleApplyRelatedFixes}
+                />
+              )}
+            </AnimatePresence>
 
             <ScaleDock
               baseRowScale={baseRowScale}
@@ -350,6 +674,30 @@ export function QuarryWorkspace({
               showMiniMap={showMiniMap}
               onToggleMiniMap={() => setShowMiniMap((prev) => !prev)}
             />
+
+            {/* Subtle Toast with Undo shortcut */}
+            <AnimatePresence>
+              {toast && (
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 6 }}
+                  transition={{ duration: 0.16 }}
+                  className="pointer-events-auto absolute bottom-20 left-1/2 -translate-x-1/2 z-40 rounded-full bg-[#0B0B0E]/95 backdrop-blur-xl border border-white/[0.12] px-3.5 py-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.85)] flex items-center gap-2.5 text-xs text-[#FAFAFA]"
+                >
+                  <span>{toast.message}</span>
+                  {toast.canUndo && undoStack.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleUndo}
+                      className="font-mono text-[10.5px] text-[#34D399] hover:text-white underline underline-offset-2"
+                    >
+                      Undo (⌘Z)
+                    </button>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {isSwitchingPreset && (
               <div
@@ -374,17 +722,39 @@ export function QuarryWorkspace({
             onSelectTable={setSelectedTable}
             onFocusTable={handleFocusTable}
             onHoverIssue={handleHoverIssue}
+            onInspectPlan={handleInspectPlan}
             onToggleFix={handleToggleFix}
             onApplyAll={handleApplyAll}
             onRevertAll={handleRevertAll}
           />
         </main>
 
-        {isEditorOpen && (
+        <CommandPalette
+          isOpen={isPaletteOpen}
+          onClose={() => setIsPaletteOpen(false)}
+          tables={schema.tables}
+          presets={PRESET_SCHEMAS}
+          exampleQueries={exampleQueries}
+          onFocusTable={handleFocusTable}
+          onSelectPreset={handleSelectPreset}
+          onSetScale={setBaseRowScale}
+          onSetWorkload={setWorkload}
+          onRunQuery={handleRunQuery}
+          onApplyAll={handleApplyAll}
+          onResetFixes={handleRevertAll}
+          onOpenGitHubImport={() => setEditorState({ open: true, tab: "github" })}
+          onOpenLockAuditor={() => setEditorState({ open: true, tab: "auditor" })}
+          onCopyShareLink={handleShareLink}
+          onCopyPrMarkdown={handleCopyPrMarkdown}
+        />
+
+        {editorState.open && (
           <SchemaEditorModal
-            key={schema.rawSource}
+            key={`${schema.rawSource}-${editorState.tab}`}
             initialSource={schema.rawSource}
-            onClose={() => setIsEditorOpen(false)}
+            initialTab={editorState.tab}
+            baseRowScale={baseRowScale}
+            onClose={() => setEditorState((prev) => ({ ...prev, open: false }))}
             onApplySchema={handleApplyCustomSchema}
           />
         )}

@@ -9,6 +9,11 @@ import {
   Code2,
   Database,
   Download,
+  FileCode,
+  FileText,
+  GitBranch,
+  Image as ImageIcon,
+  Link2,
   PanelRightClose,
   PanelRightOpen,
 } from "lucide-react";
@@ -19,11 +24,17 @@ interface TopBarProps {
   presets: PresetSchema[];
   activePresetId: string;
   isCustomSchema: boolean;
+  customSchemaName?: string;
   tableCount: number;
   presetTableCounts: Record<string, number>;
   onSelectPreset: (presetId: string) => void;
   onOpenEditor: () => void;
-  onOpenExport: () => void;
+  onOpenGitHubImport: () => void;
+  onOpenExportSql: () => void;
+  onCopyPrMarkdown: () => void;
+  onExportPng: () => void;
+  onShareLink: () => void;
+  shareCopied: boolean;
   appliedCount: number;
   healthScore: number;
   isInspectorOpen: boolean;
@@ -34,28 +45,43 @@ export function TopBar({
   presets,
   activePresetId,
   isCustomSchema,
+  customSchemaName,
   tableCount,
   presetTableCounts,
   onSelectPreset,
   onOpenEditor,
-  onOpenExport,
+  onOpenGitHubImport,
+  onOpenExportSql,
+  onCopyPrMarkdown,
+  onExportPng,
+  onShareLink,
+  shareCopied,
   appliedCount,
   healthScore,
   isInspectorOpen,
   onToggleInspector,
 }: TopBarProps) {
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const [isPresetMenuOpen, setIsPresetMenuOpen] = useState(false);
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const presetMenuRef = useRef<HTMLDivElement>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!isMenuOpen) return;
+    if (!isPresetMenuOpen && !isExportMenuOpen) return;
     const handleOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setIsMenuOpen(false);
+      const target = e.target as Node;
+      if (presetMenuRef.current && !presetMenuRef.current.contains(target)) {
+        setIsPresetMenuOpen(false);
+      }
+      if (exportMenuRef.current && !exportMenuRef.current.contains(target)) {
+        setIsExportMenuOpen(false);
       }
     };
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsMenuOpen(false);
+      if (e.key === "Escape") {
+        setIsPresetMenuOpen(false);
+        setIsExportMenuOpen(false);
+      }
     };
     window.addEventListener("mousedown", handleOutside);
     window.addEventListener("keydown", handleEscape);
@@ -63,10 +89,12 @@ export function TopBar({
       window.removeEventListener("mousedown", handleOutside);
       window.removeEventListener("keydown", handleEscape);
     };
-  }, [isMenuOpen]);
+  }, [isPresetMenuOpen, isExportMenuOpen]);
 
   const activePreset = presets.find((p) => p.id === activePresetId) ?? presets[0];
-  const activeLabel = isCustomSchema ? "Custom Schema" : activePreset.label;
+  const activeLabel = isCustomSchema
+    ? customSchemaName || "Custom Schema"
+    : activePreset.label;
 
   const healthMeta =
     healthScore >= 80
@@ -88,7 +116,7 @@ export function TopBar({
           };
 
   return (
-    <header className="h-14 shrink-0 bg-[#0B0B0E]/85 backdrop-blur-xl border-b border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] px-3 sm:px-4 flex items-center justify-between gap-2 z-30">
+    <header className="h-14 shrink-0 bg-[#0B0B0E]/85 backdrop-blur-xl border-b border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] px-3 sm:px-4 flex items-center justify-between gap-2 z-40">
       {/* Left: Brand & Custom Animated Preset Switcher */}
       <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
         <Link
@@ -111,13 +139,16 @@ export function TopBar({
         <div className="h-4 w-px bg-white/[0.1] hidden sm:block" aria-hidden="true" />
 
         {/* Custom Glass Preset Dropdown */}
-        <div ref={menuRef} className="relative min-w-0">
+        <div ref={presetMenuRef} className="relative min-w-0">
           <button
             type="button"
             aria-haspopup="listbox"
-            aria-expanded={isMenuOpen}
-            onClick={() => setIsMenuOpen((prev) => !prev)}
-            className="h-8 max-w-[155px] sm:max-w-[260px] rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.09] hover:border-white/20 px-2.5 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-2 transition-colors"
+            aria-expanded={isPresetMenuOpen}
+            onClick={() => {
+              setIsExportMenuOpen(false);
+              setIsPresetMenuOpen((prev) => !prev);
+            }}
+            className="h-8 max-w-[140px] sm:max-w-[250px] rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.09] hover:border-white/20 px-2.5 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-2 transition-colors"
           >
             <Database className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0 hidden sm:block" aria-hidden="true" />
             <span className="truncate">{activeLabel}</span>
@@ -127,14 +158,14 @@ export function TopBar({
             <ChevronDown
               className={cn(
                 "w-3.5 h-3.5 text-[#71717A] shrink-0 transition-transform duration-150",
-                isMenuOpen && "rotate-180 text-[#FAFAFA]"
+                isPresetMenuOpen && "rotate-180 text-[#FAFAFA]"
               )}
               aria-hidden="true"
             />
           </button>
 
           <AnimatePresence>
-            {isMenuOpen && (
+            {isPresetMenuOpen && (
               <motion.div
                 role="listbox"
                 aria-label="Schema presets"
@@ -158,7 +189,7 @@ export function TopBar({
                         role="option"
                         aria-selected={isActive}
                         onClick={() => {
-                          setIsMenuOpen(false);
+                          setIsPresetMenuOpen(false);
                           onSelectPreset(preset.id);
                         }}
                         className={cn(
@@ -188,13 +219,30 @@ export function TopBar({
                     );
                   })}
                 </div>
+
+                <div className="mt-1.5 pt-1.5 border-t border-white/[0.08]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPresetMenuOpen(false);
+                      onOpenGitHubImport();
+                    }}
+                    className="w-full text-left rounded-lg px-2.5 py-2 hover:bg-white/[0.06] text-xs font-medium text-[#FAFAFA] flex items-center justify-between gap-2 transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <GitBranch className="w-3.5 h-3.5 text-[#A1A1AA]" aria-hidden="true" />
+                      <span>Import from GitHub...</span>
+                    </span>
+                    <span className="font-mono text-[10px] text-[#71717A]">SQL / Prisma / Drizzle</span>
+                  </button>
+                </div>
               </motion.div>
             )}
           </AnimatePresence>
         </div>
       </div>
 
-      {/* Right: Monochrome Actions & Health Micro Progress Meter */}
+      {/* Right: Edit, Share, Export Dropdown, Health Meter, Inspector Toggle */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <motion.button
           type="button"
@@ -210,19 +258,120 @@ export function TopBar({
         <motion.button
           type="button"
           whileTap={{ scale: 0.96 }}
-          onClick={onOpenExport}
-          aria-label="Export Migration SQL"
-          className="h-8 px-2 sm:px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/20 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 transition-colors"
+          onClick={onShareLink}
+          aria-label="Share compressed workspace link"
+          className={cn(
+            "h-8 px-2 sm:px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors",
+            shareCopied
+              ? "bg-[#10B981]/15 border-[#10B981]/40 text-[#34D399]"
+              : "bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] hover:border-white/20 text-[#FAFAFA]"
+          )}
         >
-          <Download className="w-3.5 h-3.5 text-[#A1A1AA]" aria-hidden="true" />
-          <span className="hidden md:inline">Export SQL</span>
-          <span className="hidden sm:inline md:hidden">Export</span>
-          {appliedCount > 0 && (
-            <span className="font-mono text-[10px] tabular-nums px-1.5 py-px rounded bg-white/[0.12] text-[#FAFAFA] border border-white/[0.14]">
-              {appliedCount}
-            </span>
+          {shareCopied ? (
+            <>
+              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden md:inline">Copied</span>
+            </>
+          ) : (
+            <>
+              <Link2 className="w-3.5 h-3.5 text-[#A1A1AA]" aria-hidden="true" />
+              <span className="hidden md:inline">Share</span>
+            </>
           )}
         </motion.button>
+
+        {/* Export Dropdown */}
+        <div ref={exportMenuRef} className="relative">
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.96 }}
+            aria-haspopup="menu"
+            aria-expanded={isExportMenuOpen}
+            aria-label="Export options"
+            onClick={() => {
+              setIsPresetMenuOpen(false);
+              setIsExportMenuOpen((prev) => !prev);
+            }}
+            className="h-8 px-2 sm:px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/20 text-xs font-medium text-[#FAFAFA] inline-flex items-center gap-1.5 transition-colors"
+          >
+            <Download className="w-3.5 h-3.5 text-[#A1A1AA]" aria-hidden="true" />
+            <span className="hidden sm:inline">Export</span>
+            {appliedCount > 0 && (
+              <span className="font-mono text-[10px] tabular-nums px-1.5 py-px rounded bg-white/[0.12] text-[#FAFAFA] border border-white/[0.14]">
+                {appliedCount}
+              </span>
+            )}
+            <ChevronDown className="w-3 h-3 text-[#71717A] hidden sm:block" aria-hidden="true" />
+          </motion.button>
+
+          <AnimatePresence>
+            {isExportMenuOpen && (
+              <motion.div
+                role="menu"
+                aria-label="Export menu"
+                initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                className="absolute right-0 mt-2 w-64 rounded-xl bg-[#0B0B0E]/95 backdrop-blur-xl border border-white/[0.1] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_20px_50px_rgba(0,0,0,0.85)] p-1.5 space-y-0.5 z-50"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsExportMenuOpen(false);
+                    onOpenExportSql();
+                  }}
+                  className="w-full text-left rounded-lg px-2.5 py-2 hover:bg-white/[0.06] text-xs text-[#FAFAFA] flex items-center gap-2.5 transition-colors"
+                >
+                  <FileCode className="w-3.5 h-3.5 text-[#10B981] shrink-0" aria-hidden="true" />
+                  <div>
+                    <div className="font-medium">Download Migration SQL</div>
+                    <div className="text-[10.5px] text-[#71717A]">
+                      Zero-downtime .sql script
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsExportMenuOpen(false);
+                    onCopyPrMarkdown();
+                  }}
+                  className="w-full text-left rounded-lg px-2.5 py-2 hover:bg-white/[0.06] text-xs text-[#FAFAFA] flex items-center gap-2.5 transition-colors"
+                >
+                  <FileText className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0" aria-hidden="true" />
+                  <div>
+                    <div className="font-medium">Copy PR Audit Markdown</div>
+                    <div className="text-[10.5px] text-[#71717A]">
+                      Health, latency &amp; SQL summary
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsExportMenuOpen(false);
+                    onExportPng();
+                  }}
+                  className="w-full text-left rounded-lg px-2.5 py-2 hover:bg-white/[0.06] text-xs text-[#FAFAFA] flex items-center gap-2.5 transition-colors"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0" aria-hidden="true" />
+                  <div>
+                    <div className="font-medium">Export ERD Snapshot (PNG)</div>
+                    <div className="text-[10.5px] text-[#71717A]">
+                      High-DPI dark-mode diagram
+                    </div>
+                  </div>
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
 
         {/* Micro Progress Bar Health Badge */}
         <div

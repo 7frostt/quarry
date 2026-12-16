@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import {
+  Activity,
   AlertTriangle,
   Check,
   CheckCircle2,
@@ -32,6 +33,7 @@ interface InspectorPanelProps {
   onSelectTable: (tableName: string | null) => void;
   onFocusTable: (tableName: string) => void;
   onHoverIssue: (tableName: string | null, edgeId: string | null) => void;
+  onInspectPlan: (issue: BottleneckIssue) => void;
   onToggleFix: (issueId: string) => void;
   onApplyAll: () => void;
   onRevertAll: () => void;
@@ -48,6 +50,7 @@ export function InspectorPanel({
   onSelectTable,
   onFocusTable,
   onHoverIssue,
+  onInspectPlan,
   onToggleFix,
   onApplyAll,
   onRevertAll,
@@ -105,7 +108,7 @@ export function InspectorPanel({
       className="fixed inset-y-14 right-0 z-30 w-full sm:w-[392px] lg:static lg:inset-auto lg:w-[392px] shrink-0 bg-[#0B0B0E]/95 backdrop-blur-xl border-l border-white/[0.08] flex flex-col h-full overflow-hidden"
     >
       {/* Sleek Telemetry Header */}
-      <div className="p-3.5 border-b border-white/[0.08] bg-white/[0.02] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] space-y-3 shrink-0">
+      <div className="p-3.5 border-b border-white/[0.08] bg-white/[0.02] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] space-y-2.5 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[10.5px] font-mono text-[#71717A] uppercase tracking-wider">
@@ -160,6 +163,44 @@ export function InspectorPanel({
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
+          </div>
+        </div>
+
+        {/* Storage, RAM & Index Write-Tax Telemetry Strip */}
+        <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-[#050507] border border-white/[0.07] p-1.5 font-mono">
+          <div className="px-1.5 py-0.5">
+            <div className="text-[9.5px] uppercase text-[#71717A]">Table Heap</div>
+            <div className="text-[11px] font-semibold tabular-nums text-[#FAFAFA]">
+              {formatSizeMb(simulation.totalHeapMb)}
+            </div>
+          </div>
+          <div className="px-1.5 py-0.5 border-l border-white/[0.06]">
+            <div className="text-[9.5px] uppercase text-[#71717A]">Index Footprint</div>
+            <div
+              className={cn(
+                "text-[11px] font-semibold tabular-nums",
+                simulation.indexToHeapRatioPct >= 50
+                  ? "text-[#FBBF24]"
+                  : "text-[#D4D4D8]"
+              )}
+            >
+              +{formatSizeMb(simulation.totalIndexMb)}
+            </div>
+          </div>
+          <div className="px-1.5 py-0.5 border-l border-white/[0.06]">
+            <div className="text-[9.5px] uppercase text-[#71717A]">Write Tax</div>
+            <div
+              className={cn(
+                "text-[11px] font-semibold tabular-nums",
+                simulation.writeTaxPct >= 30
+                  ? "text-[#FB7185]"
+                  : simulation.writeTaxPct >= 18
+                    ? "text-[#FBBF24]"
+                    : "text-[#34D399]"
+              )}
+            >
+              +{simulation.writeTaxPct}%
+            </div>
           </div>
         </div>
 
@@ -222,7 +263,7 @@ export function InspectorPanel({
           </button>
         </div>
 
-        {/* Severity Filter Pills (only when in Bottlenecks tab) */}
+        {/* Severity Filter Pills */}
         {activeTab === "bottlenecks" && (
           <div className="flex items-center justify-between gap-2">
             <div className="inline-flex items-center gap-1" role="group" aria-label="Filter bottlenecks by severity">
@@ -302,16 +343,14 @@ export function InspectorPanel({
                       : "bg-white/[0.025] border-white/[0.08] hover:border-white/[0.18] hover:bg-white/[0.04]"
                   )}
                 >
-                  {/* 2px Semantic Severity Rail */}
                   <div
                     aria-hidden="true"
                     className={cn("absolute left-0 top-0 bottom-0 w-[2.5px]", railColor)}
                   />
 
                   <div className="pl-3.5 pr-3 py-2.5 space-y-2">
-                    {/* Compact Header Row */}
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 space-y-1">
+                      <div className="min-w-0 space-y-1 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span
                             className={cn(
@@ -321,7 +360,11 @@ export function InspectorPanel({
                                 : getSeverityColors(issue.severity)
                             )}
                           >
-                            {issue.isApplied ? "Fixed" : issue.severity}
+                            {issue.isApplied
+                              ? "Fixed"
+                              : issue.type === "REDUNDANT_INDEX"
+                                ? "Redundant"
+                                : issue.severity}
                           </span>
                           <button
                             type="button"
@@ -329,7 +372,7 @@ export function InspectorPanel({
                               onSelectTable(issue.table);
                               onFocusTable(issue.table);
                             }}
-                            className="font-mono text-[10.5px] text-[#A1A1AA] hover:text-[#FAFAFA] bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] rounded px-1.5 py-px transition-colors truncate max-w-[190px]"
+                            className="font-mono text-[10.5px] text-[#A1A1AA] hover:text-[#FAFAFA] bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] rounded px-1.5 py-px transition-colors truncate max-w-[165px]"
                             title={`Focus ${issue.table} on canvas`}
                           >
                             {issue.table}.{issue.columns[0] ?? "id"}
@@ -347,27 +390,50 @@ export function InspectorPanel({
                           {issue.title}
                         </button>
                       </div>
+
+                      {issue.type !== "REDUNDANT_INDEX" && (
+                        <button
+                          type="button"
+                          onClick={() => onInspectPlan(issue)}
+                          title="Inspect EXPLAIN ANALYZE plan"
+                          className="shrink-0 h-6 px-2 rounded-md bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] font-mono text-[10px] text-[#D4D4D8] inline-flex items-center gap-1 transition-colors"
+                        >
+                          <Activity className="w-3 h-3 text-[#A1A1AA]" aria-hidden="true" />
+                          <span>Plan</span>
+                        </button>
+                      )}
                     </div>
 
-                    {/* Concise 2-line explanation */}
                     <p className="text-[11px] leading-relaxed text-[#A1A1AA] line-clamp-2">
                       {issue.explanation}
                     </p>
 
-                    {/* Compact Latency Delta Bar */}
                     <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-[#050507] border border-white/[0.07] font-mono text-[10.5px] tabular-nums">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[#FB7185] line-through opacity-85">
-                          {formatLatency(issue.beforeMs)}
-                        </span>
-                        <span className="text-[#71717A]">-&gt;</span>
-                        <span className="text-[#34D399] font-semibold">
-                          {formatLatency(issue.afterMs)}
-                        </span>
-                      </div>
-                      <span className="text-[#34D399] font-semibold">
-                        -{issue.reductionPct}%
-                      </span>
+                      {issue.type === "REDUNDANT_INDEX" && issue.reclaimedMb !== undefined ? (
+                        <>
+                          <span className="text-[#FBBF24]">
+                            Reclaim {issue.reclaimedMb.toFixed(1)} MB
+                          </span>
+                          <span className="text-[#34D399] font-semibold">
+                            -{issue.writeTaxDeltaPct}% write tax
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[#FB7185] line-through opacity-85">
+                              {formatLatency(issue.beforeMs)}
+                            </span>
+                            <span className="text-[#71717A]">-&gt;</span>
+                            <span className="text-[#34D399] font-semibold">
+                              {formatLatency(issue.afterMs)}
+                            </span>
+                          </div>
+                          <span className="text-[#34D399] font-semibold">
+                            -{issue.reductionPct}%
+                          </span>
+                        </>
+                      )}
                     </div>
 
                     {/* Non-Overlapping Wrapped SQL Code Box */}
@@ -400,7 +466,6 @@ export function InspectorPanel({
                       </code>
                     </div>
 
-                    {/* Apply / Undo Button */}
                     <button
                       type="button"
                       onClick={() => onToggleFix(issue.id)}
@@ -429,7 +494,6 @@ export function InspectorPanel({
             })
           )
         ) : selectedTableDef && selectedMetrics ? (
-          /* Table Details View */
           <div className="space-y-3">
             <div className="rounded-xl bg-white/[0.025] border border-white/[0.08] p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -454,21 +518,20 @@ export function InspectorPanel({
                   </div>
                 </div>
                 <div className="bg-[#050507] border border-white/[0.08] rounded-lg p-2">
-                  <div className="text-[10px] text-[#71717A]">Heap Size</div>
-                  <div className="font-mono text-xs font-semibold tabular-nums text-[#FAFAFA] mt-0.5">
+                  <div className="text-[10px] text-[#71717A]">Heap / Idx</div>
+                  <div className="font-mono text-[11px] font-semibold tabular-nums text-[#FAFAFA] mt-0.5">
                     {formatSizeMb(selectedMetrics.estimatedSizeMb)}
                   </div>
                 </div>
                 <div className="bg-[#050507] border border-white/[0.08] rounded-lg p-2">
-                  <div className="text-[10px] text-[#71717A]">Tuple Width</div>
-                  <div className="font-mono text-xs font-semibold tabular-nums text-[#FAFAFA] mt-0.5">
-                    {selectedMetrics.avgRowBytes} B
+                  <div className="text-[10px] text-[#71717A]">Idx Footprint</div>
+                  <div className="font-mono text-[11px] font-semibold tabular-nums text-[#D4D4D8] mt-0.5">
+                    +{formatSizeMb(selectedMetrics.indexSizeMb)}
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Active Indexes */}
             <div className="rounded-xl bg-white/[0.025] border border-white/[0.08] p-3 space-y-2">
               <div className="text-[10.5px] font-mono text-[#A1A1AA] uppercase tracking-wider">
                 Active Indexes ({selectedMetrics.activeIndexes.length})
@@ -507,7 +570,6 @@ export function InspectorPanel({
               )}
             </div>
 
-            {/* Columns */}
             <div className="rounded-xl bg-white/[0.025] border border-white/[0.08] p-3 space-y-2">
               <div className="text-[10.5px] font-mono text-[#A1A1AA] uppercase tracking-wider">
                 Columns ({selectedTableDef.columns.length})
@@ -531,9 +593,7 @@ export function InspectorPanel({
         ) : (
           <div className="rounded-xl border border-white/[0.08] bg-[#070709] p-5 text-center space-y-2">
             <Database className="w-6 h-6 text-[#71717A] mx-auto" aria-hidden="true" />
-            <div className="text-sm font-medium text-[#FAFAFA]">
-              No table selected
-            </div>
+            <div className="text-sm font-medium text-[#FAFAFA]">No table selected</div>
             <p className="text-xs text-[#71717A]">
               Click any table node on the ERD canvas to inspect its tuple size, heap footprint, and indexes.
             </p>

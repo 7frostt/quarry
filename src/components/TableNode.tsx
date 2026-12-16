@@ -2,7 +2,14 @@
 
 import { memo } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { Table2, AlertTriangle, CheckCircle2, KeyRound, Link2 } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  KeyRound,
+  Link2,
+  Plus,
+  Table2,
+} from "lucide-react";
 import { cn, formatLatency, formatRowCount, getHealthColors } from "@/lib/utils";
 import type { TableDef, TableMetrics } from "@/types/schema";
 
@@ -13,6 +20,8 @@ export interface TableNodeData extends Record<string, unknown> {
   isHighlightedByQuery: boolean;
   isHoveredFromInspector: boolean;
   layoutDirection: "LR" | "TB";
+  customIndexedColumns: string[];
+  onToggleColumnIndex?: (tableName: string, columnName: string) => void;
 }
 
 function TableNodeComponent({ data }: NodeProps) {
@@ -22,10 +31,13 @@ function TableNodeComponent({ data }: NodeProps) {
     isSelected,
     isHighlightedByQuery,
     isHoveredFromInspector,
+    customIndexedColumns,
+    onToggleColumnIndex,
   } = data as TableNodeData;
 
   const colors = getHealthColors(metrics.status);
   const indexedSet = new Set(metrics.indexedColumnSet.map((c) => c.toLowerCase()));
+  const customSet = new Set((customIndexedColumns ?? []).map((c) => c.toLowerCase()));
   const sourcePos = Position.Right;
   const targetPos = Position.Left;
 
@@ -74,17 +86,20 @@ function TableNodeComponent({ data }: NodeProps) {
         </div>
       </div>
 
-      {/* Column List */}
+      {/* Column List with Direct Click-to-Index */}
       <div className="divide-y divide-white/[0.05]">
         {table.columns.map((col) => {
-          const isIndexed = indexedSet.has(col.name.toLowerCase());
+          const lowerName = col.name.toLowerCase();
+          const isIndexed = indexedSet.has(lowerName);
+          const isCustomIndexed = customSet.has(lowerName);
+          const canToggle = !col.isPrimaryKey && !col.isUnique && Boolean(onToggleColumnIndex);
           const handleTargetId = `${table.name}.${col.name}-target`;
           const handleSourceId = `${table.name}.${col.name}-source`;
 
           return (
             <div
               key={col.name}
-              className="relative flex items-center justify-between gap-2 px-3 h-[28px] text-xs hover:bg-white/[0.03] transition-colors"
+              className="group relative flex items-center justify-between gap-2 px-3 h-[28px] text-xs hover:bg-white/[0.04] transition-colors"
             >
               <Handle
                 type="target"
@@ -118,7 +133,36 @@ function TableNodeComponent({ data }: NodeProps) {
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
-                <span className="font-mono text-[10px] text-[#71717A] max-w-[78px] truncate">
+                {canToggle && (!isIndexed || isCustomIndexed) && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleColumnIndex?.(table.name, col.name);
+                    }}
+                    title={
+                      isCustomIndexed
+                        ? `Remove virtual index on ${table.name}.${col.name}`
+                        : `Add virtual index on ${table.name}.${col.name}`
+                    }
+                    className={cn(
+                      "nodrag font-mono text-[9.5px] px-1.5 py-px rounded border inline-flex items-center gap-0.5 transition-opacity",
+                      isCustomIndexed
+                        ? "bg-[#10B981]/15 text-[#34D399] border-[#10B981]/40 opacity-100"
+                        : "bg-white/[0.08] hover:bg-white text-[#FAFAFA] hover:text-[#050505] border-white/[0.15] opacity-0 group-hover:opacity-100"
+                    )}
+                  >
+                    {!isCustomIndexed && <Plus className="w-2.5 h-2.5" aria-hidden="true" />}
+                    <span>{isCustomIndexed ? "IDX ×" : "Index"}</span>
+                  </button>
+                )}
+
+                <span
+                  className={cn(
+                    "font-mono text-[10px] text-[#71717A] max-w-[74px] truncate",
+                    canToggle && !isIndexed ? "group-hover:hidden" : ""
+                  )}
+                >
                   {col.type}
                 </span>
                 {col.isPrimaryKey && (
@@ -136,7 +180,7 @@ function TableNodeComponent({ data }: NodeProps) {
                     UNIQ
                   </span>
                 )}
-                {isIndexed && !col.isPrimaryKey && (
+                {isIndexed && !col.isPrimaryKey && !isCustomIndexed && (
                   <span className="font-mono text-[9px] font-semibold px-1 py-px rounded bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/35">
                     IDX
                   </span>

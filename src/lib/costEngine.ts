@@ -116,8 +116,23 @@ function hasCompositeIndexCovering(indexes: IndexDef[], cols: string[]): boolean
   });
 }
 
-function getEffectiveIndexes(table: TableDef, activeIssues: BottleneckIssue[]): IndexDef[] {
+function estimateIndexSizeMb(rows: number, idx: IndexDef): number {
+  // B-Tree page + tuple pointer + key columns (~22B + 14B per column, ~30% fill overhead)
+  const bytesPerEntry = (22 + Math.max(1, idx.columns.length) * 14) * 1.3;
+  return Math.round(((rows * bytesPerEntry) / (1024 * 1024)) * 10) / 10;
+}
+
+function getEffectiveIndexes(
+  table: TableDef,
+  activeIssues: BottleneckIssue[],
+  extraVirtualIndexes: IndexDef[]
+): IndexDef[] {
   let result = [...table.indexes];
+  for (const extra of extraVirtualIndexes) {
+    if (extra.table === table.name && !result.some((i) => i.name === extra.name)) {
+      result.push({ ...extra, isVirtual: true });
+    }
+  }
   for (const issue of activeIssues) {
     if (issue.table !== table.name) continue;
     if (issue.actionKind === "add_index" && issue.fixIndex) {
@@ -140,6 +155,61 @@ function getEffectiveIndexes(table: TableDef, activeIssues: BottleneckIssue[]): 
     }
   }
   return result;
+}
+
+function detectRedundantIndexes(
+  table: TableDef,
+  candidateIndexes: IndexDef[],
+  rows: number,
+  workload: WorkloadProfile
+): BottleneckIssue[] {
+  const redundant: BottleneckIssue[] = [];
+  const { writeWeight } = WORKLOAD_WEIGHTS[workload];
+
+  for (const idxA of candidateIndexes) {
+    if (idxA.isPrimary || idxA.unique || idxA.columns.length === 0) continue;
+    const colsA = idxA.columns.map((c) => c.toLowerCase());
+
+    const coveringComposite = candidateIndexes.find((idxB) => {
+      if (idxB.name === idxA.name || idxB.columns.length <= idxA.columns.length) return false;
+      const colsB = idxB.columns.map((c) => c.toLowerCase());
+      return colsA.every((col, pos) => colsB[pos] === col);
+    });
+
+    if (coveringComposite) {
+      const reclaimedMb = estimateIndexSizeMb(rows, idxA);
+      const beforeMs = calcWritePenaltyMs(candidateIndexes.length, rows, table.avgRowBytes, writeWeight);
+      const afterMs = calcWritePenaltyMs(
+        Math.max(1, candidateIndexes.length - 1),
+        rows,
+        table.avgRowBytes,
+        writeWeight
+      );
+      const reductionPct = Math.max(1, Math.round(((beforeMs - afterMs) / beforeMs) * 1000) / 10);
+      const writeTaxDeltaPct = Math.round(4.2 * writeWeight * 10) / 10;
+
+      redundant.push({
+        id: `redundant:${table.name}:${idxA.name}`,
+        type: "REDUNDANT_INDEX",
+        severity: "medium",
+        table: table.name,
+        columns: idxA.columns,
+        title: `Redundant index ${idxA.name} shadowed by ${coveringComposite.name}`,
+        explanation: `PostgreSQL leftmost-prefix rules allow ${coveringComposite.name} (${coveringComposite.columns.join(", ")}) to serve (${idxA.columns.join(", ")}) lookups. Dropping ${idxA.name} reclaims ${reclaimedMb.toFixed(1)} MB and cuts write tax by ${writeTaxDeltaPct}%.`,
+        beforeMs,
+        afterMs,
+        reductionPct,
+        fixSql: `DROP INDEX CONCURRENTLY IF EXISTS ${idxA.name};`,
+        actionKind: "drop_index",
+        dropIndexName: idxA.name,
+        reclaimedMb,
+        writeTaxDeltaPct,
+        isApplied: false,
+      });
+    }
+  }
+
+  return redundant;
 }
 
 function detectTableIssues(
@@ -461,12 +531,24 @@ export function runSimulation(
   schema: SchemaModel,
   baseRowScale: number,
   workload: WorkloadProfile,
-  appliedFixIds: Set<string>
+  appliedFixIds: Set<string>,
+  extraVirtualIndexes: IndexDef[] = []
 ): SimulationResult {
   // 1. Detect baseline issues for every table
   const rawIssues: BottleneckIssue[] = [];
   for (const table of schema.tables) {
     rawIssues.push(...detectTableIssues(table, schema, baseRowScale, workload));
+  }
+
+  // Mark applied state on baseline issues so we can also detect newly-overlapping redundant indexes
+  const baseAppliedIssues = rawIssues
+    .filter((issue) => appliedFixIds.has(issue.id))
+    .map((issue) => ({ ...issue, isApplied: true }));
+
+  for (const table of schema.tables) {
+    const rows = Math.round(baseRowScale * table.rowMultiplier);
+    const indexesBeforeDrop = getEffectiveIndexes(table, baseAppliedIssues, extraVirtualIndexes);
+    rawIssues.push(...detectRedundantIndexes(table, indexesBeforeDrop, rows, workload));
   }
 
   // Mark applied state while keeping stable severity/impact order so cards never jump while scrolling
@@ -488,6 +570,9 @@ export function runSimulation(
   // 2. Compute per-table metrics (both baseline and post-fix)
   const tableMetrics: Record<string, TableMetrics> = {};
   let totalEstimatedRows = 0;
+  let totalHeapMb = 0;
+  let totalIndexMb = 0;
+  let totalSecondaryIndexes = 0;
   let totalLatencyMs = 0;
   let baselineTotalLatencyMs = 0;
 
@@ -495,15 +580,24 @@ export function runSimulation(
     const rows = Math.round(baseRowScale * table.rowMultiplier);
     totalEstimatedRows += rows;
     const estimatedSizeMb = Math.round(((rows * table.avgRowBytes) / (1024 * 1024)) * 10) / 10;
+    totalHeapMb += estimatedSizeMb;
 
-    const tableBaselineIssues = issues.filter((i) => i.table === table.name);
-    const activeIndexes = getEffectiveIndexes(table, appliedIssues);
+    const tableBaselineIssues = issues.filter(
+      (i) => i.table === table.name && i.type !== "REDUNDANT_INDEX"
+    );
+    const activeIndexes = getEffectiveIndexes(table, appliedIssues, extraVirtualIndexes);
+    const indexSizeMb =
+      Math.round(
+        activeIndexes.reduce((sum, idx) => sum + estimateIndexSizeMb(rows, idx), 0) * 10
+      ) / 10;
+    totalIndexMb += indexSizeMb;
+    totalSecondaryIndexes += activeIndexes.filter((i) => !i.isPrimary).length;
+
+    const tableAllIssues = issues.filter((i) => i.table === table.name);
 
     // Determine which issues are STILL active after applying virtual indexes
-    const remainingIssues = tableBaselineIssues.filter((issue) => {
+    const remainingIssues = tableAllIssues.filter((issue) => {
       if (issue.isApplied) return false;
-      // PostgreSQL leftmost-prefix rule: if an applied composite index covers an unindexed FK,
-      // the FK scan bottleneck is also resolved!
       if (issue.type === "UNINDEXED_FK" && issue.columns[0]) {
         if (hasLeadingIndex(activeIndexes, issue.columns[0])) {
           return false;
@@ -551,6 +645,7 @@ export function runSimulation(
       tableName: table.name,
       estimatedRows: rows,
       estimatedSizeMb,
+      indexSizeMb,
       avgRowBytes: table.avgRowBytes,
       indexCount: activeIndexes.length,
       estimatedLatencyMs,
@@ -617,9 +712,22 @@ export function runSimulation(
     Object.values(tableMetrics).map((m) => m.baselineLatencyMs)
   );
 
+  const { writeWeight } = WORKLOAD_WEIGHTS[workload];
+  const avgSecondaryPerTable =
+    schema.tables.length > 0 ? totalSecondaryIndexes / schema.tables.length : 0;
+  const writeTaxPct = Math.round(avgSecondaryPerTable * 5.4 * writeWeight);
+  const roundedHeapMb = Math.round(totalHeapMb * 10) / 10;
+  const roundedIndexMb = Math.round(totalIndexMb * 10) / 10;
+  const indexToHeapRatioPct =
+    roundedHeapMb > 0 ? Math.round((roundedIndexMb / roundedHeapMb) * 100) : 0;
+
   return {
     baseRowScale,
     totalEstimatedRows,
+    totalHeapMb: roundedHeapMb,
+    totalIndexMb: roundedIndexMb,
+    indexToHeapRatioPct,
+    writeTaxPct,
     workload,
     healthScore,
     baselineHealthScore,

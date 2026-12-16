@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import {
   ReactFlow,
   Background,
@@ -19,7 +19,7 @@ import "@xyflow/react/dist/style.css";
 import { TableNode, type TableNodeData } from "@/components/TableNode";
 import { RelationshipEdge, type RelationshipEdgeData } from "@/components/RelationshipEdge";
 import { getHealthColors } from "@/lib/utils";
-import type { SchemaModel, SimulationResult } from "@/types/schema";
+import type { IndexDef, SchemaModel, SimulationResult } from "@/types/schema";
 
 const nodeTypes: NodeTypes = {
   tableNode: TableNode,
@@ -29,7 +29,15 @@ const edgeTypes: EdgeTypes = {
   relationshipEdge: RelationshipEdge,
 };
 
+const CANVAS_FIT_PADDING = {
+  top: "78px",
+  bottom: "88px",
+  left: "48px",
+  right: "48px",
+} as const;
+
 interface SchemaCanvasProps {
+  canvasRef?: RefObject<HTMLDivElement | null>;
   schema: SchemaModel;
   simulation: SimulationResult;
   nodePositions: Record<string, { x: number; y: number }>;
@@ -47,9 +55,12 @@ interface SchemaCanvasProps {
   showMiniMap: boolean;
   layoutDirection: "LR" | "TB";
   layoutTrigger: number;
+  customIndexes: IndexDef[];
+  onToggleColumnIndex: (tableName: string, columnName: string) => void;
 }
 
 export function SchemaCanvas({
+  canvasRef,
   schema,
   simulation,
   nodePositions,
@@ -63,6 +74,8 @@ export function SchemaCanvas({
   showMiniMap,
   layoutDirection,
   layoutTrigger,
+  customIndexes,
+  onToggleColumnIndex,
 }: SchemaCanvasProps) {
   const { fitView } = useReactFlow();
   const prevTriggerRef = useRef<number>(layoutTrigger);
@@ -72,7 +85,7 @@ export function SchemaCanvas({
     if (prevTriggerRef.current !== layoutTrigger) {
       prevTriggerRef.current = layoutTrigger;
       const timer = setTimeout(() => {
-        fitView({ padding: 0.18, duration: 280 });
+        fitView({ padding: CANVAS_FIT_PADDING, duration: 280 });
       }, 40);
       return () => clearTimeout(timer);
     }
@@ -96,6 +109,11 @@ export function SchemaCanvas({
     return schema.tables.map((table) => {
       const metrics = simulation.tableMetrics[table.name];
       const pos = nodePositions[table.name] ?? { x: 0, y: 0 };
+      const customColsForTable = customIndexes
+        .filter((idx) => idx.table === table.name)
+        .map((idx) => idx.columns[0])
+        .filter(Boolean);
+
       return {
         id: table.name,
         type: "tableNode",
@@ -107,6 +125,8 @@ export function SchemaCanvas({
           isHighlightedByQuery: highlightedSet.has(table.name),
           isHoveredFromInspector: hoveredTable === table.name,
           layoutDirection,
+          customIndexedColumns: customColsForTable,
+          onToggleColumnIndex,
         },
       };
     });
@@ -118,6 +138,8 @@ export function SchemaCanvas({
     highlightedSet,
     hoveredTable,
     layoutDirection,
+    customIndexes,
+    onToggleColumnIndex,
   ]);
 
   const edges: Edge<RelationshipEdgeData>[] = useMemo(() => {
@@ -159,7 +181,7 @@ export function SchemaCanvas({
   };
 
   return (
-    <div className="relative w-full h-full bg-[#050505]">
+    <div ref={canvasRef} className="relative w-full h-full bg-[#050505]">
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -169,7 +191,7 @@ export function SchemaCanvas({
         onNodeClick={(_event, node) => onSelectTable(node.id)}
         onPaneClick={() => onSelectTable(null)}
         fitView
-        fitViewOptions={{ padding: 0.18 }}
+        fitViewOptions={{ padding: CANVAS_FIT_PADDING }}
         minZoom={0.25}
         maxZoom={1.75}
         proOptions={{ hideAttribution: true }}
