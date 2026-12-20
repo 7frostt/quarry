@@ -64,3 +64,11 @@ OPENAI_API_KEY=your_key_here
 ```
 
 If neither key is present, Quarry automatically uses its built-in deterministic query plan simulator with zero latency or errors.
+
+---
+
+## Author
+
+Built by **Raja Alkautsar** ([@7frostt](https://github.com/7frostt) / [@inadescent](https://github.com/inadescent)).
+
+> Note: This repository is hosted under `@7frostt`, which is owned by the same person as `@inadescent` (Raja Alkautsar). Both GitHub accounts belong to me.
