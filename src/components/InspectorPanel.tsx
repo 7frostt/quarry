@@ -37,6 +37,9 @@ interface InspectorPanelProps {
   onToggleFix: (issueId: string) => void;
   onApplyAll: () => void;
   onRevertAll: () => void;
+  swarmEtaSec?: number;
+  isSwarmRunning?: boolean;
+  activeSwarmIssueId?: string | null;
 }
 
 type SeverityFilter = "all" | "critical" | "warning";
@@ -54,6 +57,9 @@ export function InspectorPanel({
   onToggleFix,
   onApplyAll,
   onRevertAll,
+  swarmEtaSec = 0,
+  isSwarmRunning = false,
+  activeSwarmIssueId = null,
 }: InspectorPanelProps) {
   const [activeTab, setActiveTab] = useState<"bottlenecks" | "table">("bottlenecks");
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("all");
@@ -145,14 +151,21 @@ export function InspectorPanel({
               type="button"
               whileTap={{ scale: 0.97 }}
               onClick={onApplyAll}
-              disabled={activeIssues.length === 0}
+              disabled={activeIssues.length === 0 || isSwarmRunning}
+              title={
+                activeIssues.length > 0 && swarmEtaSec > 0
+                  ? `Run Swarm Fix (~${swarmEtaSec.toFixed(1)}s)`
+                  : undefined
+              }
               className="h-8 px-3 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-40 text-[#050505] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
             >
               <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
               <span>
-                {activeIssues.length > 0
-                  ? `Apply All (${activeIssues.length})`
-                  : "All Fixed"}
+                {isSwarmRunning
+                  ? "Swarming..."
+                  : activeIssues.length > 0
+                    ? `Apply All (${activeIssues.length})`
+                    : "All Fixed"}
               </span>
             </motion.button>
             <button
@@ -330,6 +343,7 @@ export function InspectorPanel({
                 : issue.severity === "critical"
                   ? "bg-[#F43F5E]"
                   : "bg-[#F59E0B]";
+              const isSwarmTarget = activeSwarmIssueId === issue.id;
 
               return (
                 <div
@@ -338,11 +352,21 @@ export function InspectorPanel({
                   onMouseLeave={() => onHoverIssue(null, null)}
                   className={cn(
                     "relative rounded-xl border overflow-hidden transition-colors duration-150",
-                    issue.isApplied
-                      ? "bg-[#081510]/90 border-[#10B981]/35 hover:border-[#10B981]/55"
-                      : "bg-white/[0.025] border-white/[0.08] hover:border-white/[0.18] hover:bg-white/[0.04]"
+                    isSwarmTarget
+                      ? "bg-[#081913]/95 border-[#10B981]/65"
+                      : issue.isApplied
+                        ? "bg-[#081510]/90 border-[#10B981]/35 hover:border-[#10B981]/55"
+                        : "bg-white/[0.025] border-white/[0.08] hover:border-white/[0.18] hover:bg-white/[0.04]"
                   )}
                 >
+                  {isSwarmTarget && (
+                    <div
+                      aria-hidden="true"
+                      className="absolute top-0 left-0 right-0 h-[2px] bg-[#10B981]/25 overflow-hidden z-10"
+                    >
+                      <div className="quarry-skeleton-sweep h-full w-full bg-gradient-to-r from-transparent via-[#34D399] to-transparent" />
+                    </div>
+                  )}
                   <div
                     aria-hidden="true"
                     className={cn("absolute left-0 top-0 bottom-0 w-[2.5px]", railColor)}

@@ -45,6 +45,8 @@ interface CommandPaletteProps {
   onOpenLockAuditor: () => void;
   onCopyShareLink: () => void;
   onCopyPrMarkdown: () => void;
+  onToggleStressTest?: () => void;
+  onToggleAgents?: () => void;
 }
 
 function CommandIcon({ kind }: { kind: CommandPaletteItem["icon"] }) {
@@ -92,6 +94,8 @@ export function CommandPalette({
   onOpenLockAuditor,
   onCopyShareLink,
   onCopyPrMarkdown,
+  onToggleStressTest,
+  onToggleAgents,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -136,11 +140,35 @@ export function CommandPalette({
       {
         id: "action:apply-all",
         group: "Actions",
-        label: "Apply All Recommended Fixes",
-        hint: "Virtual indexes",
+        label: "Run Swarm Fix (Apply All)",
+        hint: "AI Cursors",
         icon: "fix",
         onSelect: onApplyAll,
       },
+      ...(onToggleStressTest
+        ? [
+            {
+              id: "action:stress-test",
+              group: "Actions",
+              label: "Toggle Chaos Traffic Stress Test",
+              hint: "Live load burst",
+              icon: "query" as const,
+              onSelect: onToggleStressTest,
+            },
+          ]
+        : []),
+      ...(onToggleAgents
+        ? [
+            {
+              id: "action:toggle-agents",
+              group: "Actions",
+              label: "Toggle Ambient Live Agents",
+              hint: "Scout & Chaos",
+              icon: "preset" as const,
+              onSelect: onToggleAgents,
+            },
+          ]
+        : []),
       {
         id: "action:reset-fixes",
         group: "Actions",
@@ -231,6 +259,8 @@ export function CommandPalette({
     onOpenGitHubImport,
     onCopyShareLink,
     onCopyPrMarkdown,
+    onToggleStressTest,
+    onToggleAgents,
     onSelectPreset,
     onSetScale,
     onSetWorkload,

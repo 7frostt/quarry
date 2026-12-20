@@ -13,6 +13,8 @@ import { ScaleDock } from "@/components/ScaleDock";
 import { InspectorPanel } from "@/components/InspectorPanel";
 import { ExplainPlanDrawer } from "@/components/ExplainPlanDrawer";
 import { CommandPalette } from "@/components/CommandPalette";
+import { SwarmHudPill } from "@/components/SwarmHudPill";
+import { StressTelemetryCard } from "@/components/StressTelemetryCard";
 import {
   SchemaEditorModal,
   type SchemaModalTab,
@@ -20,6 +22,7 @@ import {
 import { MigrationExportModal } from "@/components/MigrationExportModal";
 import { CloudWorkspacesModal } from "@/components/CloudWorkspacesModal";
 import { useSupabaseAuth } from "@/hooks/useSupabaseAuth";
+import { useAgentSwarm } from "@/hooks/useAgentSwarm";
 import { PRESET_SCHEMAS } from "@/lib/presets";
 import { parseSchema } from "@/lib/parser";
 import { runSimulation } from "@/lib/costEngine";
@@ -173,11 +176,15 @@ export function QuarryWorkspace({
   const [isPaletteOpen, setIsPaletteOpen] = useState<boolean>(false);
   const [isSwitchingPreset, setIsSwitchingPreset] = useState<boolean>(false);
   const [shareCopied, setShareCopied] = useState<boolean>(false);
+  const [audioEnabled, setAudioEnabled] = useState<boolean>(false);
   const [toast, setToast] = useState<{ message: string; canUndo?: boolean } | null>(null);
 
   const switchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const swarmResetRef = useRef<
+    ((nextSchema: SchemaModel, nextPositions: Record<string, { x: number; y: number }>) => void) | null
+  >(null);
 
   useEffect(() => {
     return () => {
@@ -360,10 +367,14 @@ export function QuarryWorkspace({
       setActiveQueryPrompt(null);
       setActiveQueryOverride(null);
       setQueryError(null);
-      setInitialPositions(
-        computeDagreLayout(parsed.schema.tables, parsed.schema.foreignKeys, layoutDirection)
+      const nextPos = computeDagreLayout(
+        parsed.schema.tables,
+        parsed.schema.foreignKeys,
+        layoutDirection
       );
+      setInitialPositions(nextPos);
       setLayoutResetKey((n) => n + 1);
+      swarmResetRef.current?.(parsed.schema, nextPos);
       if (switchTimerRef.current) clearTimeout(switchTimerRef.current);
       setIsSwitchingPreset(true);
       switchTimerRef.current = setTimeout(() => {
@@ -388,10 +399,14 @@ export function QuarryWorkspace({
       setActiveQueryPrompt(null);
       setActiveQueryOverride(null);
       setQueryError(null);
-      setInitialPositions(
-        computeDagreLayout(nextSchema.tables, nextSchema.foreignKeys, layoutDirection)
+      const nextPos = computeDagreLayout(
+        nextSchema.tables,
+        nextSchema.foreignKeys,
+        layoutDirection
       );
+      setInitialPositions(nextPos);
       setLayoutResetKey((n) => n + 1);
+      swarmResetRef.current?.(nextSchema, nextPos);
       showToast(`Loaded ${nextSchema.name}`);
     },
     [layoutDirection, showToast]
@@ -424,10 +439,14 @@ export function QuarryWorkspace({
       setSelectedTable(null);
       setActiveQueryPrompt(null);
       setActiveQueryOverride(null);
-      setInitialPositions(
-        computeDagreLayout(parsed.schema.tables, parsed.schema.foreignKeys, layoutDirection)
+      const nextPos = computeDagreLayout(
+        parsed.schema.tables,
+        parsed.schema.foreignKeys,
+        layoutDirection
       );
+      setInitialPositions(nextPos);
       setLayoutResetKey((n) => n + 1);
+      swarmResetRef.current?.(parsed.schema, nextPos);
       showToast(`Loaded cloud snapshot "${record.name}"`);
     },
     [layoutDirection, showToast]
@@ -522,9 +541,48 @@ export function QuarryWorkspace({
     commitFixState(new Set(actionableIds), customIndexes, "Applied all recommended fixes");
   }, [simulation.issues, customIndexes, commitFixState]);
 
+  const handleApplySingleIssueSilent = useCallback((issueId: string) => {
+    setAppliedFixIds((prev) => {
+      if (prev.has(issueId)) return prev;
+      const next = new Set(prev);
+      next.add(issueId);
+      return next;
+    });
+  }, []);
+
   const handleRevertAll = useCallback(() => {
     commitFixState(new Set(), [], "Reset all virtual indexes");
   }, [commitFixState]);
+
+  const handleOpenLockAuditorFromSwarm = useCallback(() => {
+    setEditorState({ open: true, tab: "auditor" });
+  }, []);
+
+  const swarm = useAgentSwarm({
+    schema,
+    simulation,
+    initialPositions,
+    appliedFixIds,
+    customIndexes,
+    audioEnabled,
+    onApplyIssueById: handleApplySingleIssueSilent,
+    onApplyAllInstant: handleApplyAll,
+    onRevertAll: handleRevertAll,
+    onToggleColumnIndex: handleToggleColumnIndex,
+    onOpenLockAuditor: handleOpenLockAuditorFromSwarm,
+  });
+
+  useEffect(() => {
+    swarmResetRef.current = swarm.resetSwarmForSchema;
+  }, [swarm.resetSwarmForSchema]);
+
+  const isAnyModalOpen =
+    editorState.open || isExportOpen || isCloudModalOpen || isPaletteOpen;
+
+  const unfixedIssueCount = useMemo(
+    () => simulation.issues.filter((i) => !i.isApplied).length,
+    [simulation.issues]
+  );
 
   const handleApplyRelatedFixes = useCallback(
     (issueIds: string[]) => {
@@ -762,6 +820,15 @@ export function QuarryWorkspace({
                 layoutDirection={layoutDirection}
                 customIndexes={customIndexes}
                 onToggleColumnIndex={handleToggleColumnIndex}
+                agents={swarm.agents}
+                agentsVisible={swarm.agentsVisible}
+                activeNodeActions={swarm.activeNodeActions}
+                isStressTesting={swarm.stressState.active}
+                isModalOpen={isAnyModalOpen}
+                onRegisterPositionsGetter={swarm.registerPositionsGetter}
+                onNodeDragStartTable={swarm.handleNodeDragStart}
+                onNodeDragStopTable={swarm.handleNodeDragStop}
+                onUserCanvasChat={swarm.handleUserCanvasChat}
               />
             </ReactFlowProvider>
 
@@ -774,6 +841,25 @@ export function QuarryWorkspace({
               onRunQuery={handleRunQuery}
               onClearQuery={handleClearQuery}
               onOpenCommandPalette={() => setIsPaletteOpen(true)}
+            />
+
+            <SwarmHudPill
+              swarmState={swarm.swarmState}
+              swarmSummary={swarm.swarmSummary}
+              onTogglePause={swarm.togglePauseSwarm}
+              onToggleSpeed={swarm.toggleSwarmSpeed}
+              onInstant={swarm.finishSwarmInstant}
+              onCancel={swarm.cancelSwarm}
+              onDismissSummary={swarm.dismissSwarmSummary}
+              onRevertAndReplay={swarm.revertAndReplaySwarm}
+            />
+
+            <StressTelemetryCard
+              stressState={swarm.stressState}
+              unfixedCount={unfixedIssueCount}
+              isSwarmIdle={swarm.swarmState.status === "idle"}
+              onStop={swarm.stopStressTest}
+              onRunSwarmFix={swarm.startSwarmFix}
             />
 
             <AnimatePresence>
@@ -799,6 +885,14 @@ export function QuarryWorkspace({
               onFitView={handleFitView}
               showMiniMap={showMiniMap}
               onToggleMiniMap={() => setShowMiniMap((prev) => !prev)}
+              isStressTesting={swarm.stressState.active}
+              onToggleStressTest={swarm.toggleStressTest}
+              agentsEnabled={swarm.agentsEnabled}
+              onToggleAgentsEnabled={swarm.toggleAgentsEnabled}
+              audioEnabled={audioEnabled}
+              onToggleAudio={() => setAudioEnabled((prev) => !prev)}
+              commsLog={swarm.commsLog}
+              onFocusTable={handleFocusTable}
             />
 
             {/* Subtle Toast with Undo shortcut */}
@@ -850,8 +944,11 @@ export function QuarryWorkspace({
             onHoverIssue={handleHoverIssue}
             onInspectPlan={handleInspectPlan}
             onToggleFix={handleToggleFix}
-            onApplyAll={handleApplyAll}
+            onApplyAll={swarm.startSwarmFix}
             onRevertAll={handleRevertAll}
+            swarmEtaSec={swarm.projectedSwarmEtaSec}
+            isSwarmRunning={swarm.swarmState.status !== "idle"}
+            activeSwarmIssueId={swarm.swarmState.currentIssueId}
           />
         </main>
 
@@ -866,12 +963,14 @@ export function QuarryWorkspace({
           onSetScale={setBaseRowScale}
           onSetWorkload={setWorkload}
           onRunQuery={handleRunQuery}
-          onApplyAll={handleApplyAll}
+          onApplyAll={swarm.startSwarmFix}
           onResetFixes={handleRevertAll}
           onOpenGitHubImport={() => setEditorState({ open: true, tab: "github" })}
           onOpenLockAuditor={() => setEditorState({ open: true, tab: "auditor" })}
           onCopyShareLink={activeCloudWorkspace ? handleShareCloud : handleShareStateless}
           onCopyPrMarkdown={handleCopyPrMarkdown}
+          onToggleStressTest={swarm.toggleStressTest}
+          onToggleAgents={swarm.toggleAgentsEnabled}
         />
 
         {editorState.open && (

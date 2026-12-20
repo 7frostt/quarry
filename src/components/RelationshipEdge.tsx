@@ -14,6 +14,7 @@ import type { EdgeMetrics } from "@/types/schema";
 export interface RelationshipEdgeData extends Record<string, unknown> {
   metrics?: EdgeMetrics;
   isHighlighted?: boolean;
+  isStressTesting?: boolean;
 }
 
 function RelationshipEdgeComponent({
@@ -29,6 +30,7 @@ function RelationshipEdgeComponent({
   const edgeData = (data ?? {}) as RelationshipEdgeData;
   const metrics = edgeData.metrics;
   const isHighlighted = Boolean(edgeData.isHighlighted);
+  const isStressTesting = Boolean(edgeData.isStressTesting);
 
   const [edgePath, labelX, labelY] = getSmoothStepPath({
     sourceX,
@@ -82,6 +84,25 @@ function RelationshipEdgeComponent({
           animation: isBottleneck ? "quarry-dash 0.7s linear infinite" : undefined,
         }}
       />
+      {isStressTesting && (
+        <g aria-hidden="true" pointerEvents="none">
+          {(isBottleneck ? [0, 0.7, 1.4, 2.1] : [0, 0.28, 0.56]).map((delay, idx) => (
+            <circle
+              key={idx}
+              r={isBottleneck ? 3.2 : 2.6}
+              fill={isCritical ? "#FB7185" : isBottleneck ? "#FBBF24" : "#34D399"}
+              opacity={isBottleneck ? 0.92 : 0.95}
+            >
+              <animateMotion
+                dur={isBottleneck ? "2.8s" : "0.85s"}
+                begin={`${delay}s`}
+                repeatCount="indefinite"
+                path={edgePath}
+              />
+            </circle>
+          ))}
+        </g>
+      )}
       {(isBottleneck || wasFixed) && metrics && (
         <EdgeLabelRenderer>
           <div

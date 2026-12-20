@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   ReactFlow,
   Background,
@@ -12,6 +12,7 @@ import {
   type Edge,
   type Node,
   type NodeMouseHandler,
+  type OnNodeDrag,
   type NodeTypes,
   type EdgeTypes,
 } from "@xyflow/react";
@@ -19,6 +20,9 @@ import "@xyflow/react/dist/style.css";
 
 import { TableNode, type TableNodeData } from "@/components/TableNode";
 import { RelationshipEdge, type RelationshipEdgeData } from "@/components/RelationshipEdge";
+import { AgentCursorLayer } from "@/components/AgentCursorLayer";
+import type { AgentCursorState, AgentId } from "@/lib/agentSwarm";
+import type { NodeAgentAction } from "@/hooks/useAgentSwarm";
 import type { IndexDef, SchemaModel, SimulationResult } from "@/types/schema";
 
 // Strictly module-scoped so React Flow never remounts nodes/edges on drag frames
@@ -54,6 +58,19 @@ interface SchemaCanvasProps {
   layoutDirection: "LR" | "TB";
   customIndexes: IndexDef[];
   onToggleColumnIndex: (tableName: string, columnName: string) => void;
+  agents: Record<AgentId, AgentCursorState>;
+  agentsVisible: boolean;
+  activeNodeActions: Record<string, NodeAgentAction>;
+  isStressTesting: boolean;
+  isModalOpen: boolean;
+  onRegisterPositionsGetter: (getter: () => Record<string, { x: number; y: number }>) => void;
+  onNodeDragStartTable: (tableName: string) => void;
+  onNodeDragStopTable: () => void;
+  onUserCanvasChat: (
+    prompt: string,
+    hoveredTable: string | null,
+    worldPos: { x: number; y: number }
+  ) => void;
 }
 
 export function SchemaCanvas({
@@ -73,11 +90,31 @@ export function SchemaCanvas({
   layoutDirection,
   customIndexes,
   onToggleColumnIndex,
+  agents,
+  agentsVisible,
+  activeNodeActions,
+  isStressTesting,
+  isModalOpen,
+  onRegisterPositionsGetter,
+  onNodeDragStartTable,
+  onNodeDragStopTable,
+  onUserCanvasChat,
 }: SchemaCanvasProps) {
-  const { fitView } = useReactFlow();
+  const { fitView, getNodes } = useReactFlow();
   const prevLayoutResetRef = useRef<number>(layoutResetKey);
   const prevFitTriggerRef = useRef<number>(fitViewTrigger);
   const prevFocusSeqRef = useRef<number>(0);
+  const [canvasHoveredTable, setCanvasHoveredTable] = useState<string | null>(null);
+
+  useEffect(() => {
+    onRegisterPositionsGetter(() => {
+      const map: Record<string, { x: number; y: number }> = {};
+      for (const n of getNodes()) {
+        map[n.id] = { x: n.position.x, y: n.position.y };
+      }
+      return map;
+    });
+  }, [onRegisterPositionsGetter, getNodes]);
 
   const highlightedSet = useMemo(() => new Set(highlightedTables), [highlightedTables]);
 
@@ -97,6 +134,7 @@ export function SchemaCanvas({
         layoutDirection,
         customIndexedColumns: customColsForTable,
         onToggleColumnIndex,
+        activeAgentAction: activeNodeActions[table.name] ?? null,
       };
     },
     [
@@ -107,6 +145,7 @@ export function SchemaCanvas({
       layoutDirection,
       customIndexes,
       onToggleColumnIndex,
+      activeNodeActions,
     ]
   );
 
@@ -196,10 +235,11 @@ export function SchemaCanvas({
         data: {
           metrics,
           isHighlighted,
+          isStressTesting,
         },
       };
     });
-  }, [schema.foreignKeys, simulation.edgeMetrics, hoveredEdgeId, hoveredTable]);
+  }, [schema.foreignKeys, simulation.edgeMetrics, hoveredEdgeId, hoveredTable, isStressTesting]);
 
   const handleNodeClick: NodeMouseHandler<Node<TableNodeData>> = useCallback(
     (_event, node) => {
@@ -207,6 +247,28 @@ export function SchemaCanvas({
     },
     [onSelectTable]
   );
+
+  const handleNodeDragStart: OnNodeDrag<Node<TableNodeData>> = useCallback(
+    (_event, node) => {
+      onNodeDragStartTable(node.id);
+    },
+    [onNodeDragStartTable]
+  );
+
+  const handleNodeDragStop: OnNodeDrag<Node<TableNodeData>> = useCallback(() => {
+    onNodeDragStopTable();
+  }, [onNodeDragStopTable]);
+
+  const handleNodeMouseEnter: NodeMouseHandler<Node<TableNodeData>> = useCallback(
+    (_event, node) => {
+      setCanvasHoveredTable(node.id);
+    },
+    []
+  );
+
+  const handleNodeMouseLeave: NodeMouseHandler<Node<TableNodeData>> = useCallback(() => {
+    setCanvasHoveredTable(null);
+  }, []);
 
   const handlePaneClick = useCallback(() => {
     onSelectTable(null);
@@ -234,6 +296,10 @@ export function SchemaCanvas({
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onNodeClick={handleNodeClick}
+        onNodeDragStart={handleNodeDragStart}
+        onNodeDragStop={handleNodeDragStop}
+        onNodeMouseEnter={handleNodeMouseEnter}
+        onNodeMouseLeave={handleNodeMouseLeave}
         onPaneClick={handlePaneClick}
         fitView
         fitViewOptions={{ padding: CANVAS_FIT_PADDING }}
@@ -270,6 +336,13 @@ export function SchemaCanvas({
             className="!hidden xl:!block !bottom-[72px] !right-4 !bg-[#09090D]/90 !border !border-white/[0.08] !rounded-xl !overflow-hidden !shadow-2xl"
           />
         )}
+        <AgentCursorLayer
+          agents={agents}
+          visible={agentsVisible}
+          hoveredTable={canvasHoveredTable}
+          isModalOpen={isModalOpen}
+          onSubmitUserChat={onUserCanvasChat}
+        />
       </ReactFlow>
 
       {/* Subtle peripheral radial vignette */}

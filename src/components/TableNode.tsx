@@ -22,6 +22,7 @@ export interface TableNodeData extends Record<string, unknown> {
   layoutDirection: "LR" | "TB";
   customIndexedColumns: string[];
   onToggleColumnIndex?: (tableName: string, columnName: string) => void;
+  activeAgentAction?: "scanning" | "fixing" | "stressed" | null;
 }
 
 function TableNodeComponent({ data }: NodeProps) {
@@ -33,6 +34,7 @@ function TableNodeComponent({ data }: NodeProps) {
     isHoveredFromInspector,
     customIndexedColumns,
     onToggleColumnIndex,
+    activeAgentAction,
   } = data as TableNodeData;
 
   const colors = getHealthColors(metrics.status);
@@ -42,23 +44,37 @@ function TableNodeComponent({ data }: NodeProps) {
   const targetPos = Position.Left;
 
   const borderClass =
-    isSelected || isHoveredFromInspector
-      ? "border-white/65 ring-2 ring-white/15"
-      : isHighlightedByQuery
-        ? "border-white/50 ring-2 ring-white/15"
-        : metrics.status === "critical"
-          ? "border-[#EF4444]/75 shadow-[0_0_0_1px_rgba(239,68,68,0.2),0_12px_28px_rgba(0,0,0,0.72)]"
-          : metrics.status === "warning"
-            ? "border-[#F59E0B]/65"
-            : "border-white/[0.1] hover:border-white/25";
+    activeAgentAction === "fixing"
+      ? "border-[#10B981]/85 shadow-[0_0_0_1px_rgba(16,185,129,0.28),0_14px_32px_rgba(0,0,0,0.78)]"
+      : activeAgentAction === "scanning"
+        ? "border-[#38BDF8]/80 shadow-[0_0_0_1px_rgba(56,189,248,0.24),0_14px_32px_rgba(0,0,0,0.78)]"
+        : activeAgentAction === "stressed"
+          ? "border-[#FB7185] shadow-[0_0_0_1px_rgba(251,113,133,0.32),0_14px_32px_rgba(0,0,0,0.78)]"
+          : isSelected || isHoveredFromInspector
+            ? "border-white/65 ring-2 ring-white/15"
+            : isHighlightedByQuery
+              ? "border-white/50 ring-2 ring-white/15"
+              : metrics.status === "critical"
+                ? "border-[#EF4444]/75 shadow-[0_0_0_1px_rgba(239,68,68,0.2),0_12px_28px_rgba(0,0,0,0.72)]"
+                : metrics.status === "warning"
+                  ? "border-[#F59E0B]/65"
+                  : "border-white/[0.1] hover:border-white/25";
 
   return (
     <div
       className={cn(
-        "w-[300px] rounded-xl bg-[#0B0B0F] border transition-colors duration-150 select-none overflow-hidden shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_14px_32px_rgba(0,0,0,0.75)]",
+        "relative w-[300px] rounded-xl bg-[#0B0B0F] border transition-colors duration-150 select-none overflow-hidden shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_14px_32px_rgba(0,0,0,0.75)]",
         borderClass
       )}
     >
+      {activeAgentAction === "fixing" && (
+        <div
+          aria-hidden="true"
+          className="absolute top-0 left-0 right-0 h-[2px] bg-[#10B981]/25 overflow-hidden z-10"
+        >
+          <div className="quarry-skeleton-sweep h-full w-full bg-gradient-to-r from-transparent via-[#34D399] to-transparent" />
+        </div>
+      )}
       {/* Table Header */}
       <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-white/[0.03] border-b border-white/[0.07]">
         <div className="flex items-center gap-2 min-w-0">
