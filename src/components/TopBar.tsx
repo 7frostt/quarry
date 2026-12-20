@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -49,7 +49,7 @@ interface TopBarProps {
   onAuthNotice: (msg: string) => void;
 }
 
-export function TopBar({
+function TopBarComponent({
   presets,
   activePresetId,
   isCustomSchema,
@@ -135,7 +135,7 @@ export function TopBar({
           };
 
   return (
-    <header className="h-14 w-full max-w-full min-w-0 shrink-0 bg-[#0B0B0E]/85 backdrop-blur-xl border-b border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] px-2.5 sm:px-3.5 flex items-center justify-between gap-1.5 sm:gap-2 z-40">
+    <header className="h-[52px] w-full max-w-full min-w-0 shrink-0 bg-[#0B0B0F] border-b border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] px-3 flex items-center justify-between gap-2 z-40">
       {/* Left: Brand & Custom Animated Preset Switcher */}
       <div className="flex items-center gap-2 min-w-0 flex-1">
         <Link
@@ -158,7 +158,7 @@ export function TopBar({
         <div className="h-4 w-px bg-white/[0.1] hidden sm:block" aria-hidden="true" />
 
         {/* Custom Glass Preset Dropdown */}
-        <div ref={presetMenuRef} className="relative min-w-0 max-w-[210px]">
+        <div ref={presetMenuRef} className="relative min-w-0 max-w-[185px] sm:max-w-[200px]">
           <button
             type="button"
             aria-haspopup="listbox"
@@ -277,7 +277,7 @@ export function TopBar({
       </div>
 
       {/* Right: Edit, Save, Share, Export Dropdown, Health Meter, Auth, Inspector Toggle */}
-      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+      <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 shrink-0">
         <motion.button
           type="button"
           whileTap={{ scale: 0.96 }}
@@ -319,7 +319,7 @@ export function TopBar({
             title="Share workspace link"
             aria-label="Share workspace link"
             className={cn(
-              "h-8 px-2 xl:px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors",
+              "h-8 px-2 2xl:px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors",
               shareCopied
                 ? "bg-[#10B981]/15 border-[#10B981]/40 text-[#34D399]"
                 : "bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] hover:border-white/20 text-[#FAFAFA]"
@@ -328,12 +328,12 @@ export function TopBar({
             {shareCopied ? (
               <>
                 <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden xl:inline">Copied</span>
+                <span className="hidden 2xl:inline">Copied</span>
               </>
             ) : (
               <>
                 <Link2 className="w-3.5 h-3.5 text-[#A1A1AA]" aria-hidden="true" />
-                <span className="hidden xl:inline">Share</span>
+                <span className="hidden 2xl:inline">Share</span>
               </>
             )}
           </motion.button>
@@ -528,3 +528,5 @@ export function TopBar({
     </header>
   );
 }
+
+export const TopBar = memo(TopBarComponent);

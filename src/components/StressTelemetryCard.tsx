@@ -1,25 +1,28 @@
 "use client";
 
+import { memo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Activity, Square, Wrench } from "lucide-react";
-import type { StressTelemetryState } from "@/lib/agentSwarm";
+import { useSwarmSlice, type SwarmStore } from "@/lib/swarmStore";
 import { cn, formatLatency } from "@/lib/utils";
 
 interface StressTelemetryCardProps {
-  stressState: StressTelemetryState;
+  swarmStore: SwarmStore;
   unfixedCount: number;
-  isSwarmIdle: boolean;
   onStop: () => void;
   onRunSwarmFix: () => void;
 }
 
-export function StressTelemetryCard({
-  stressState,
+function StressTelemetryCardComponent({
+  swarmStore,
   unfixedCount,
-  isSwarmIdle,
   onStop,
   onRunSwarmFix,
 }: StressTelemetryCardProps) {
+  const stressState = useSwarmSlice(swarmStore, "stress");
+  const { swarmState } = useSwarmSlice(swarmStore, "swarm");
+  const isSwarmIdle = swarmState.status === "idle";
+
   const samples = stressState.samples;
   const maxVal = Math.max(50, ...samples);
   const w = 200;
@@ -60,8 +63,8 @@ export function StressTelemetryCard({
           initial={{ opacity: 0, x: -12, scale: 0.97 }}
           animate={{ opacity: 1, x: 0, scale: 1 }}
           exit={{ opacity: 0, x: -10, scale: 0.97 }}
-          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          className="absolute top-4 left-4 z-[26] w-[222px] rounded-xl bg-[#0B0B0E]/92 backdrop-blur-xl border border-white/[0.1] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_16px_40px_rgba(0,0,0,0.85)] p-2.5 space-y-2"
+          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+          className="absolute bottom-[118px] left-4 z-[26] w-[212px] rounded-xl bg-[#0B0B0F] border border-white/[0.11] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_14px_34px_rgba(0,0,0,0.85)] p-2.5 space-y-2"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -116,7 +119,6 @@ export function StressTelemetryCard({
             </div>
           </div>
 
-          {/* Animated SVG Area Sparkline */}
           <div className="rounded-lg bg-[#050507] border border-white/[0.06] p-1.5 overflow-hidden">
             <svg
               viewBox={`0 0 ${w} ${h}`}
@@ -125,7 +127,7 @@ export function StressTelemetryCard({
             >
               <defs>
                 <linearGradient id="stress-spark-fill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={strokeColor} stopOpacity="0.32" />
+                  <stop offset="0%" stopColor={strokeColor} stopOpacity="0.28" />
                   <stop offset="100%" stopColor={strokeColor} stopOpacity="0.02" />
                 </linearGradient>
               </defs>
@@ -156,3 +158,5 @@ export function StressTelemetryCard({
     </AnimatePresence>
   );
 }
+
+export const StressTelemetryCard = memo(StressTelemetryCardComponent);

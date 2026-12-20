@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   CheckCircle2,
@@ -10,12 +11,12 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { AGENT_IDS, AGENT_META, type SwarmRunState, type SwarmSummary } from "@/lib/agentSwarm";
+import { AGENT_IDS, AGENT_META } from "@/lib/agentSwarm";
+import { useSwarmSlice, type SwarmStore } from "@/lib/swarmStore";
 import { cn, formatLatency } from "@/lib/utils";
 
 interface SwarmHudPillProps {
-  swarmState: SwarmRunState;
-  swarmSummary: SwarmSummary | null;
+  swarmStore: SwarmStore;
   onTogglePause: () => void;
   onToggleSpeed: () => void;
   onInstant: () => void;
@@ -24,9 +25,8 @@ interface SwarmHudPillProps {
   onRevertAndReplay: () => void;
 }
 
-export function SwarmHudPill({
-  swarmState,
-  swarmSummary,
+function SwarmHudPillComponent({
+  swarmStore,
   onTogglePause,
   onToggleSpeed,
   onInstant,
@@ -34,6 +34,7 @@ export function SwarmHudPill({
   onDismissSummary,
   onRevertAndReplay,
 }: SwarmHudPillProps) {
+  const { swarmState, swarmSummary } = useSwarmSlice(swarmStore, "swarm");
   const isActive = swarmState.status !== "idle";
   const progressPct =
     swarmState.totalSteps > 0
@@ -41,7 +42,7 @@ export function SwarmHudPill({
       : 0;
 
   return (
-    <div className="pointer-events-none absolute top-[62px] left-4 right-4 z-[26] flex justify-center">
+    <div className="pointer-events-none absolute top-[62px] left-4 right-4 z-[26] flex justify-center overflow-hidden">
       <AnimatePresence mode="wait">
         {isActive ? (
           <motion.div
@@ -49,10 +50,9 @@ export function SwarmHudPill({
             initial={{ opacity: 0, y: -8, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.98 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="pointer-events-auto bg-[#0B0B0E]/92 backdrop-blur-xl border border-white/[0.11] rounded-full pl-3 pr-2 py-1.5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_14px_36px_rgba(0,0,0,0.85)] flex items-center gap-2.5 max-w-[92vw]"
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="pointer-events-auto bg-[#0B0B0F] border border-white/[0.12] rounded-full pl-3 pr-2 py-1.5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_12px_30px_rgba(0,0,0,0.85)] flex items-center gap-2.5 max-w-[calc(100%-2rem)]"
           >
-            {/* 3 live agent dots */}
             <div className="flex items-center -space-x-1 shrink-0" aria-hidden="true">
               {AGENT_IDS.map((id) => (
                 <span
@@ -67,7 +67,7 @@ export function SwarmHudPill({
             </div>
 
             <div className="flex items-center gap-2 min-w-0">
-              <span className="text-[11px] font-medium text-[#FAFAFA] truncate max-w-[190px] sm:max-w-[260px]">
+              <span className="text-[11px] font-medium text-[#FAFAFA] truncate max-w-[180px] sm:max-w-[240px]">
                 Fixing{" "}
                 <span className="font-mono tabular-nums">
                   {Math.min(swarmState.completedSteps + 1, swarmState.totalSteps)}/{swarmState.totalSteps}
@@ -87,7 +87,7 @@ export function SwarmHudPill({
               <div className="hidden sm:block w-14 h-1.5 rounded-full bg-white/[0.08] overflow-hidden shrink-0">
                 <div
                   style={{ width: `${Math.max(5, progressPct)}%` }}
-                  className="h-full rounded-full bg-[#10B981] transition-all duration-200"
+                  className="h-full rounded-full bg-[#10B981] transition-[width] duration-200"
                 />
               </div>
             </div>
@@ -151,8 +151,8 @@ export function SwarmHudPill({
             initial={{ opacity: 0, y: -8, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.98 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="pointer-events-auto bg-[#071A14]/95 backdrop-blur-xl border border-[#10B981]/35 rounded-full pl-3 pr-2 py-1.5 shadow-[0_14px_36px_rgba(0,0,0,0.85)] flex items-center gap-2.5 max-w-[92vw]"
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="pointer-events-auto bg-[#071A14] border border-[#10B981]/40 rounded-full pl-3 pr-2 py-1.5 shadow-[0_12px_30px_rgba(0,0,0,0.85)] flex items-center gap-2.5 max-w-[calc(100%-2rem)]"
           >
             <CheckCircle2 className="w-3.5 h-3.5 text-[#34D399] shrink-0" aria-hidden="true" />
             <span className="font-mono text-[11px] tabular-nums text-[#D1FAE5] truncate">
@@ -191,3 +191,5 @@ export function SwarmHudPill({
     </div>
   );
 }
+
+export const SwarmHudPill = memo(SwarmHudPillComponent);

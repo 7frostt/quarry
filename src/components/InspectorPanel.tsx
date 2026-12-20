@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState, useSyncExternalStore } from "react";
 import { motion } from "framer-motion";
 import {
   Activity,
@@ -22,6 +22,7 @@ import {
   getSeverityColors,
 } from "@/lib/utils";
 import { RollingNumber } from "@/components/ui/RollingNumber";
+import type { SwarmStore } from "@/lib/swarmStore";
 import type { BottleneckIssue, SchemaModel, SimulationResult } from "@/types/schema";
 
 interface InspectorPanelProps {
@@ -37,14 +38,79 @@ interface InspectorPanelProps {
   onToggleFix: (issueId: string) => void;
   onApplyAll: () => void;
   onRevertAll: () => void;
+  swarmStore: SwarmStore;
   swarmEtaSec?: number;
-  isSwarmRunning?: boolean;
-  activeSwarmIssueId?: string | null;
 }
 
 type SeverityFilter = "all" | "critical" | "warning";
 
-export function InspectorPanel({
+const SwarmApplyAllButton = memo(function SwarmApplyAllButton({
+  swarmStore,
+  activeIssueCount,
+  swarmEtaSec,
+  onApplyAll,
+}: {
+  swarmStore: SwarmStore;
+  activeIssueCount: number;
+  swarmEtaSec: number;
+  onApplyAll: () => void;
+}) {
+  const isSwarmRunning = useSyncExternalStore(
+    (cb) => swarmStore.subscribe("swarm", cb),
+    () => swarmStore.getSlice("swarm").swarmState.status !== "idle",
+    () => false
+  );
+
+  return (
+    <motion.button
+      type="button"
+      whileTap={{ scale: 0.97 }}
+      onClick={onApplyAll}
+      disabled={activeIssueCount === 0 || isSwarmRunning}
+      title={
+        activeIssueCount > 0 && swarmEtaSec > 0
+          ? `Run Swarm Fix (~${swarmEtaSec.toFixed(1)}s)`
+          : undefined
+      }
+      className="h-8 px-3 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-40 text-[#050505] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+    >
+      <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
+      <span>
+        {isSwarmRunning
+          ? "Swarming..."
+          : activeIssueCount > 0
+            ? `Apply All (${activeIssueCount})`
+            : "All Fixed"}
+      </span>
+    </motion.button>
+  );
+});
+
+const SwarmCardShimmer = memo(function SwarmCardShimmer({
+  swarmStore,
+  issueId,
+}: {
+  swarmStore: SwarmStore;
+  issueId: string;
+}) {
+  const isTarget = useSyncExternalStore(
+    (cb) => swarmStore.subscribe("swarm", cb),
+    () => swarmStore.getSlice("swarm").swarmState.currentIssueId === issueId,
+    () => false
+  );
+
+  if (!isTarget) return null;
+  return (
+    <div
+      aria-hidden="true"
+      className="absolute top-0 left-0 right-0 h-[2px] bg-[#10B981]/25 overflow-hidden z-10"
+    >
+      <div className="quarry-skeleton-sweep h-full w-full bg-gradient-to-r from-transparent via-[#34D399] to-transparent" />
+    </div>
+  );
+});
+
+function InspectorPanelComponent({
   isOpen,
   onCloseMobile,
   schema,
@@ -57,9 +123,8 @@ export function InspectorPanel({
   onToggleFix,
   onApplyAll,
   onRevertAll,
+  swarmStore,
   swarmEtaSec = 0,
-  isSwarmRunning = false,
-  activeSwarmIssueId = null,
 }: InspectorPanelProps) {
   const [activeTab, setActiveTab] = useState<"bottlenecks" | "table">("bottlenecks");
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("all");
@@ -111,7 +176,7 @@ export function InspectorPanel({
   return (
     <aside
       aria-label="Bottleneck and table inspector"
-      className="fixed top-14 bottom-0 right-0 z-30 w-full sm:w-[340px] lg:static lg:inset-auto lg:w-[340px] xl:w-[380px] shrink-0 h-full min-h-0 flex flex-col overflow-hidden bg-[#0B0B0E]/95 backdrop-blur-xl border-l border-white/[0.08]"
+      className="fixed top-[52px] bottom-0 right-0 z-30 w-full sm:w-[330px] lg:static lg:inset-auto lg:w-[330px] xl:w-[376px] shrink-0 h-full min-h-0 flex flex-col overflow-hidden bg-[#0B0B0F] border-l border-white/[0.08]"
     >
       {/* Sleek Telemetry Header */}
       <div className="p-3.5 border-b border-white/[0.08] bg-white/[0.02] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] space-y-2.5 shrink-0">
@@ -147,27 +212,12 @@ export function InspectorPanel({
                 <span>Reset</span>
               </motion.button>
             )}
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.97 }}
-              onClick={onApplyAll}
-              disabled={activeIssues.length === 0 || isSwarmRunning}
-              title={
-                activeIssues.length > 0 && swarmEtaSec > 0
-                  ? `Run Swarm Fix (~${swarmEtaSec.toFixed(1)}s)`
-                  : undefined
-              }
-              className="h-8 px-3 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-40 text-[#050505] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
-            >
-              <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>
-                {isSwarmRunning
-                  ? "Swarming..."
-                  : activeIssues.length > 0
-                    ? `Apply All (${activeIssues.length})`
-                    : "All Fixed"}
-              </span>
-            </motion.button>
+            <SwarmApplyAllButton
+              swarmStore={swarmStore}
+              activeIssueCount={activeIssues.length}
+              swarmEtaSec={swarmEtaSec}
+              onApplyAll={onApplyAll}
+            />
             <button
               type="button"
               onClick={onCloseMobile}
@@ -343,7 +393,6 @@ export function InspectorPanel({
                 : issue.severity === "critical"
                   ? "bg-[#F43F5E]"
                   : "bg-[#F59E0B]";
-              const isSwarmTarget = activeSwarmIssueId === issue.id;
 
               return (
                 <div
@@ -352,21 +401,12 @@ export function InspectorPanel({
                   onMouseLeave={() => onHoverIssue(null, null)}
                   className={cn(
                     "relative rounded-xl border overflow-hidden transition-colors duration-150",
-                    isSwarmTarget
-                      ? "bg-[#081913]/95 border-[#10B981]/65"
-                      : issue.isApplied
-                        ? "bg-[#081510]/90 border-[#10B981]/35 hover:border-[#10B981]/55"
-                        : "bg-white/[0.025] border-white/[0.08] hover:border-white/[0.18] hover:bg-white/[0.04]"
+                    issue.isApplied
+                      ? "bg-[#081510]/90 border-[#10B981]/35 hover:border-[#10B981]/55"
+                      : "bg-white/[0.025] border-white/[0.08] hover:border-white/[0.18] hover:bg-white/[0.04]"
                   )}
                 >
-                  {isSwarmTarget && (
-                    <div
-                      aria-hidden="true"
-                      className="absolute top-0 left-0 right-0 h-[2px] bg-[#10B981]/25 overflow-hidden z-10"
-                    >
-                      <div className="quarry-skeleton-sweep h-full w-full bg-gradient-to-r from-transparent via-[#34D399] to-transparent" />
-                    </div>
-                  )}
+                  <SwarmCardShimmer swarmStore={swarmStore} issueId={issue.id} />
                   <div
                     aria-hidden="true"
                     className={cn("absolute left-0 top-0 bottom-0 w-[2.5px]", railColor)}
@@ -642,3 +682,5 @@ export function InspectorPanel({
     </aside>
   );
 }
+
+export const InspectorPanel = memo(InspectorPanelComponent);

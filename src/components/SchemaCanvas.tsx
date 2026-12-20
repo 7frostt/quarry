@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
 import {
   ReactFlow,
   Background,
@@ -21,8 +21,8 @@ import "@xyflow/react/dist/style.css";
 import { TableNode, type TableNodeData } from "@/components/TableNode";
 import { RelationshipEdge, type RelationshipEdgeData } from "@/components/RelationshipEdge";
 import { AgentCursorLayer } from "@/components/AgentCursorLayer";
-import type { AgentCursorState, AgentId } from "@/lib/agentSwarm";
-import type { NodeAgentAction } from "@/hooks/useAgentSwarm";
+import { UserCursorChat } from "@/components/UserCursorChat";
+import { useSwarmSlice, type SwarmStore } from "@/lib/swarmStore";
 import type { IndexDef, SchemaModel, SimulationResult } from "@/types/schema";
 
 // Strictly module-scoped so React Flow never remounts nodes/edges on drag frames
@@ -35,10 +35,10 @@ const edgeTypes: EdgeTypes = {
 };
 
 const CANVAS_FIT_PADDING = {
-  top: "78px",
-  bottom: "88px",
-  left: "48px",
-  right: "48px",
+  top: "74px",
+  bottom: "80px",
+  left: "44px",
+  right: "44px",
 } as const;
 
 interface SchemaCanvasProps {
@@ -58,10 +58,7 @@ interface SchemaCanvasProps {
   layoutDirection: "LR" | "TB";
   customIndexes: IndexDef[];
   onToggleColumnIndex: (tableName: string, columnName: string) => void;
-  agents: Record<AgentId, AgentCursorState>;
-  agentsVisible: boolean;
-  activeNodeActions: Record<string, NodeAgentAction>;
-  isStressTesting: boolean;
+  swarmStore: SwarmStore;
   isModalOpen: boolean;
   onRegisterPositionsGetter: (getter: () => Record<string, { x: number; y: number }>) => void;
   onNodeDragStartTable: (tableName: string) => void;
@@ -73,7 +70,7 @@ interface SchemaCanvasProps {
   ) => void;
 }
 
-export function SchemaCanvas({
+function SchemaCanvasComponent({
   canvasRef,
   schema,
   simulation,
@@ -90,21 +87,33 @@ export function SchemaCanvas({
   layoutDirection,
   customIndexes,
   onToggleColumnIndex,
-  agents,
-  agentsVisible,
-  activeNodeActions,
-  isStressTesting,
+  swarmStore,
   isModalOpen,
   onRegisterPositionsGetter,
   onNodeDragStartTable,
   onNodeDragStopTable,
   onUserCanvasChat,
 }: SchemaCanvasProps) {
+  const { activeNodeActions, isStressTesting } = useSwarmSlice(
+    swarmStore,
+    "canvasSignals"
+  );
   const { fitView, getNodes } = useReactFlow();
+  const internalContainerRef = useRef<HTMLDivElement | null>(null);
+  const hoveredTableRef = useRef<string | null>(null);
   const prevLayoutResetRef = useRef<number>(layoutResetKey);
   const prevFitTriggerRef = useRef<number>(fitViewTrigger);
   const prevFocusSeqRef = useRef<number>(0);
-  const [canvasHoveredTable, setCanvasHoveredTable] = useState<string | null>(null);
+
+  const setContainerRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      internalContainerRef.current = node;
+      if (canvasRef) {
+        canvasRef.current = node;
+      }
+    },
+    [canvasRef]
+  );
 
   useEffect(() => {
     onRegisterPositionsGetter(() => {
@@ -259,15 +268,16 @@ export function SchemaCanvas({
     onNodeDragStopTable();
   }, [onNodeDragStopTable]);
 
+  // ZERO React setState on hover: stored strictly in a ref for '/' cursor chat targeting
   const handleNodeMouseEnter: NodeMouseHandler<Node<TableNodeData>> = useCallback(
     (_event, node) => {
-      setCanvasHoveredTable(node.id);
+      hoveredTableRef.current = node.id;
     },
     []
   );
 
   const handleNodeMouseLeave: NodeMouseHandler<Node<TableNodeData>> = useCallback(() => {
-    setCanvasHoveredTable(null);
+    hoveredTableRef.current = null;
   }, []);
 
   const handlePaneClick = useCallback(() => {
@@ -288,7 +298,10 @@ export function SchemaCanvas({
   const getMiniMapNodeColor = useCallback(() => "#14141A", []);
 
   return (
-    <div ref={canvasRef} className="relative w-full h-full bg-[#050505]">
+    <div
+      ref={setContainerRef}
+      className="relative w-full h-full bg-[#050505] overflow-hidden"
+    >
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -323,8 +336,8 @@ export function SchemaCanvas({
             position="bottom-right"
             pannable
             zoomable
-            width={168}
-            height={108}
+            width={160}
+            height={100}
             bgColor="#09090D"
             nodeColor={getMiniMapNodeColor}
             nodeStrokeColor={getMiniMapNodeStroke}
@@ -333,17 +346,18 @@ export function SchemaCanvas({
             maskColor="rgba(5, 5, 8, 0.72)"
             maskStrokeColor="rgba(255, 255, 255, 0.22)"
             maskStrokeWidth={1.5}
-            className="!hidden xl:!block !bottom-[72px] !right-4 !bg-[#09090D]/90 !border !border-white/[0.08] !rounded-xl !overflow-hidden !shadow-2xl"
+            className="!hidden xl:!block !bottom-[64px] !right-4 !bg-[#09090D] !border !border-white/[0.08] !rounded-xl !overflow-hidden !shadow-2xl"
           />
         )}
-        <AgentCursorLayer
-          agents={agents}
-          visible={agentsVisible}
-          hoveredTable={canvasHoveredTable}
-          isModalOpen={isModalOpen}
-          onSubmitUserChat={onUserCanvasChat}
-        />
+        <AgentCursorLayer swarmStore={swarmStore} />
       </ReactFlow>
+
+      <UserCursorChat
+        containerRef={internalContainerRef}
+        hoveredTableRef={hoveredTableRef}
+        isModalOpen={isModalOpen}
+        onSubmitUserChat={onUserCanvasChat}
+      />
 
       {/* Subtle peripheral radial vignette */}
       <div
@@ -353,3 +367,5 @@ export function SchemaCanvas({
     </div>
   );
 }
+
+export const SchemaCanvas = memo(SchemaCanvasComponent);

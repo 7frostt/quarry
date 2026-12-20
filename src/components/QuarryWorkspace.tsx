@@ -768,9 +768,19 @@ export function QuarryWorkspace({
     }
   }, [schema.name, simulation.healthScore, showToast]);
 
+  const handleToggleMiniMap = useCallback(() => setShowMiniMap((prev) => !prev), []);
+  const handleToggleAudio = useCallback(() => setAudioEnabled((prev) => !prev), []);
+  const handleToggleInspector = useCallback(() => setIsInspectorOpen((prev) => !prev), []);
+  const handleCloseInspectorMobile = useCallback(() => setIsInspectorOpen(false), []);
+  const handleOpenEditor = useCallback(() => setEditorState({ open: true, tab: "editor" }), []);
+  const handleOpenGitHubImport = useCallback(() => setEditorState({ open: true, tab: "github" }), []);
+  const handleOpenCloudModal = useCallback(() => setIsCloudModalOpen(true), []);
+  const handleOpenExportSql = useCallback(() => setIsExportOpen(true), []);
+  const handleOpenAutoLayout = useCallback(() => handleAutoLayout(), [handleAutoLayout]);
+
   return (
     <MotionConfig reducedMotion="user">
-      <div className="fixed inset-0 flex flex-col w-full h-dvh overflow-hidden bg-[#050505] text-[#FAFAFA]">
+      <div className="fixed inset-0 w-screen h-dvh max-w-full max-h-dvh overflow-hidden flex flex-col bg-[#050505] text-[#FAFAFA]">
         <TopBar
           presets={PRESET_SCHEMAS}
           activePresetId={activePresetId}
@@ -779,11 +789,11 @@ export function QuarryWorkspace({
           tableCount={schema.tables.length}
           presetTableCounts={PRESET_TABLE_COUNTS}
           onSelectPreset={handleSelectPreset}
-          onOpenEditor={() => setEditorState({ open: true, tab: "editor" })}
-          onOpenGitHubImport={() => setEditorState({ open: true, tab: "github" })}
-          onOpenCloudWorkspaces={() => setIsCloudModalOpen(true)}
-          onSaveSnapshot={() => setIsCloudModalOpen(true)}
-          onOpenExportSql={() => setIsExportOpen(true)}
+          onOpenEditor={handleOpenEditor}
+          onOpenGitHubImport={handleOpenGitHubImport}
+          onOpenCloudWorkspaces={handleOpenCloudModal}
+          onSaveSnapshot={handleOpenCloudModal}
+          onOpenExportSql={handleOpenExportSql}
           onCopyPrMarkdown={handleCopyPrMarkdown}
           onExportPng={handleExportPng}
           onShareStateless={handleShareStateless}
@@ -793,8 +803,8 @@ export function QuarryWorkspace({
           appliedCount={simulation.appliedCount}
           healthScore={simulation.healthScore}
           isInspectorOpen={isInspectorOpen}
-          onToggleInspector={() => setIsInspectorOpen((prev) => !prev)}
-          onAuthNotice={(msg) => showToast(msg)}
+          onToggleInspector={handleToggleInspector}
+          onAuthNotice={showToast}
         />
 
         <main className="flex flex-1 min-h-0 min-w-0 w-full relative overflow-hidden">
@@ -820,10 +830,7 @@ export function QuarryWorkspace({
                 layoutDirection={layoutDirection}
                 customIndexes={customIndexes}
                 onToggleColumnIndex={handleToggleColumnIndex}
-                agents={swarm.agents}
-                agentsVisible={swarm.agentsVisible}
-                activeNodeActions={swarm.activeNodeActions}
-                isStressTesting={swarm.stressState.active}
+                swarmStore={swarm.store}
                 isModalOpen={isAnyModalOpen}
                 onRegisterPositionsGetter={swarm.registerPositionsGetter}
                 onNodeDragStartTable={swarm.handleNodeDragStart}
@@ -844,8 +851,7 @@ export function QuarryWorkspace({
             />
 
             <SwarmHudPill
-              swarmState={swarm.swarmState}
-              swarmSummary={swarm.swarmSummary}
+              swarmStore={swarm.store}
               onTogglePause={swarm.togglePauseSwarm}
               onToggleSpeed={swarm.toggleSwarmSpeed}
               onInstant={swarm.finishSwarmInstant}
@@ -855,9 +861,8 @@ export function QuarryWorkspace({
             />
 
             <StressTelemetryCard
-              stressState={swarm.stressState}
+              swarmStore={swarm.store}
               unfixedCount={unfixedIssueCount}
-              isSwarmIdle={swarm.swarmState.status === "idle"}
               onStop={swarm.stopStressTest}
               onRunSwarmFix={swarm.startSwarmFix}
             />
@@ -881,17 +886,15 @@ export function QuarryWorkspace({
               onChangeWorkload={setWorkload}
               layoutDirection={layoutDirection}
               onToggleDirection={handleToggleDirection}
-              onAutoLayout={() => handleAutoLayout()}
+              onAutoLayout={handleOpenAutoLayout}
               onFitView={handleFitView}
               showMiniMap={showMiniMap}
-              onToggleMiniMap={() => setShowMiniMap((prev) => !prev)}
-              isStressTesting={swarm.stressState.active}
+              onToggleMiniMap={handleToggleMiniMap}
+              swarmStore={swarm.store}
               onToggleStressTest={swarm.toggleStressTest}
-              agentsEnabled={swarm.agentsEnabled}
               onToggleAgentsEnabled={swarm.toggleAgentsEnabled}
               audioEnabled={audioEnabled}
-              onToggleAudio={() => setAudioEnabled((prev) => !prev)}
-              commsLog={swarm.commsLog}
+              onToggleAudio={handleToggleAudio}
               onFocusTable={handleFocusTable}
             />
 
@@ -935,7 +938,7 @@ export function QuarryWorkspace({
 
           <InspectorPanel
             isOpen={isInspectorOpen}
-            onCloseMobile={() => setIsInspectorOpen(false)}
+            onCloseMobile={handleCloseInspectorMobile}
             schema={schema}
             simulation={simulation}
             selectedTable={selectedTable}
@@ -946,9 +949,8 @@ export function QuarryWorkspace({
             onToggleFix={handleToggleFix}
             onApplyAll={swarm.startSwarmFix}
             onRevertAll={handleRevertAll}
+            swarmStore={swarm.store}
             swarmEtaSec={swarm.projectedSwarmEtaSec}
-            isSwarmRunning={swarm.swarmState.status !== "idle"}
-            activeSwarmIssueId={swarm.swarmState.currentIssueId}
           />
         </main>
 
