@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { auditMigrationLocks } from "@/lib/lockAuditor";
-import { importLocalSchemaFile } from "@/lib/localFileImport";
+import { formatFileSizeKb, importLocalSchemaFile } from "@/lib/localFileImport";
 import { parseSchema } from "@/lib/parser";
 import {
   DANGEROUS_MIGRATION_PRESETS,
@@ -35,6 +35,7 @@ interface SchemaEditorModalProps {
   baseRowScale: number;
   onClose: () => void;
   onApplySchema: (schema: SchemaModel) => void;
+  onOpenLockAuditor?: () => void;
 }
 
 export function SchemaEditorModal({
@@ -43,11 +44,16 @@ export function SchemaEditorModal({
   baseRowScale,
   onClose,
   onApplySchema,
+  onOpenLockAuditor,
 }: SchemaEditorModalProps) {
   const [activeTab, setActiveTab] = useState<SchemaModalTab>(initialTab);
   const [source, setSource] = useState(initialSource);
   const [dialectMode, setDialectMode] = useState<SchemaDialect | "auto">("auto");
   const [customSchemaTitle, setCustomSchemaTitle] = useState<string | undefined>(undefined);
+  const [loadedFileInfo, setLoadedFileInfo] = useState<{
+    name: string;
+    sizeBytes: number;
+  } | null>(null);
   const [localFileStatus, setLocalFileStatus] = useState<{
     kind: "ok" | "error";
     text: string;
@@ -55,6 +61,14 @@ export function SchemaEditorModal({
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef(0);
+  const auditorNotifiedRef = useRef(false);
+
+  useEffect(() => {
+    if (initialTab === "auditor" && !auditorNotifiedRef.current) {
+      auditorNotifiedRef.current = true;
+      onOpenLockAuditor?.();
+    }
+  }, [initialTab, onOpenLockAuditor]);
 
   // GitHub Importer state
   const [githubUrl, setGithubUrl] = useState(GITHUB_SAMPLE_REPOS[0].url);
@@ -95,14 +109,16 @@ export function SchemaEditorModal({
     setActiveTab("editor");
 
     if (!result.ok) {
+      setLoadedFileInfo(null);
       setLocalFileStatus({ kind: "error", text: result.error });
       return;
     }
 
+    setLoadedFileInfo({ name: result.filename, sizeBytes: result.fileSizeBytes });
     setCustomSchemaTitle(result.schema.name);
     setLocalFileStatus({
       kind: "ok",
-      text: `Loaded ${result.filename} · ${result.schema.tables.length} tables detected`,
+      text: `Loaded ${result.filename} · ${formatFileSizeKb(result.fileSizeBytes)} · ${result.schema.tables.length} tables detected`,
     });
   }, []);
 
@@ -234,10 +250,10 @@ export function SchemaEditorModal({
         className="relative w-full max-w-[820px] max-h-[88vh] bg-[#0B0B0E]/95 backdrop-blur-xl border border-white/[0.09] rounded-xl shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_24px_64px_rgba(0,0,0,0.88)] flex flex-col overflow-hidden"
       >
         {isDraggingFile && (
-          <div className="pointer-events-none absolute inset-3 z-40 rounded-xl bg-[#050507]/92 border-2 border-dashed border-[#34D399]/70 flex flex-col items-center justify-center gap-2 text-center">
+          <div className="pointer-events-none absolute inset-3 z-40 rounded-xl bg-[#050507]/95 border-2 border-dashed border-[#34D399]/80 flex flex-col items-center justify-center gap-2 text-center shadow-[0_0_40px_rgba(16,185,129,0.16)]">
             <Upload className="w-7 h-7 text-[#34D399]" aria-hidden="true" />
             <div className="text-sm font-semibold text-[#FAFAFA]">
-              Drop schema file to import
+              Release to load schema into Quarry
             </div>
             <div className="font-mono text-[11px] text-[#A1A1AA]">
               Supports .sql, .prisma, and Drizzle .ts (max 2 MB)
@@ -270,7 +286,12 @@ export function SchemaEditorModal({
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => setActiveTab(tab.id)}
+                    onClick={() => {
+                      setActiveTab(tab.id);
+                      if (tab.id === "auditor") {
+                        onOpenLockAuditor?.();
+                      }
+                    }}
                     className={cn(
                       "relative px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors",
                       active ? "text-[#FAFAFA]" : "text-[#71717A] hover:text-[#D4D4D8]"
@@ -366,6 +387,7 @@ export function SchemaEditorModal({
                     setSource(PRISMA_EXAMPLE_SCHEMA);
                     setDialectMode("prisma");
                     setCustomSchemaTitle("Custom Prisma Schema");
+                    setLoadedFileInfo(null);
                     setLocalFileStatus(null);
                   }}
                   className="h-7 px-2.5 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-medium text-[#D4D4D8] transition-colors"
@@ -378,6 +400,7 @@ export function SchemaEditorModal({
                     setSource(DRIZZLE_EXAMPLE_SCHEMA);
                     setDialectMode("drizzle");
                     setCustomSchemaTitle("Drizzle ORM SaaS");
+                    setLoadedFileInfo(null);
                     setLocalFileStatus(null);
                   }}
                   className="h-7 px-2.5 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-medium text-[#D4D4D8] transition-colors"
@@ -388,6 +411,34 @@ export function SchemaEditorModal({
             </div>
 
             <div className="flex-1 min-h-[280px] flex flex-col p-4 gap-3 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="w-full border border-dashed border-white/15 hover:border-white/30 bg-white/[0.02] hover:bg-white/[0.04] rounded-lg px-4 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors text-left shrink-0"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Upload className="w-4 h-4 text-[#A1A1AA] shrink-0" aria-hidden="true" />
+                  <span className="text-xs text-[#A1A1AA] truncate">
+                    Drag &amp; drop a{" "}
+                    <code className="font-mono text-[#E4E4E7]">.sql</code>,{" "}
+                    <code className="font-mono text-[#E4E4E7]">.prisma</code>, or{" "}
+                    <code className="font-mono text-[#E4E4E7]">.ts</code> file here, or{" "}
+                    <span className="text-[#FAFAFA] underline underline-offset-2">
+                      browse computer
+                    </span>
+                  </span>
+                </div>
+                {loadedFileInfo ? (
+                  <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-full bg-[#10B981]/15 border border-[#10B981]/35 text-[#34D399] whitespace-nowrap shrink-0">
+                    {loadedFileInfo.name} · {formatFileSizeKb(loadedFileInfo.sizeBytes)}
+                  </span>
+                ) : (
+                  <span className="font-mono text-[10px] text-[#71717A] whitespace-nowrap shrink-0">
+                    Max 2 MB
+                  </span>
+                )}
+              </button>
+
               {localFileStatus && (
                 <div
                   role={localFileStatus.kind === "error" ? "alert" : "status"}

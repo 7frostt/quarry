@@ -1,9 +1,9 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Bot } from "lucide-react";
-import { AGENT_META } from "@/lib/agentSwarm";
+import { AGENT_IDS, AGENT_META, type AgentId } from "@/lib/agentSwarm";
 import { useSwarmSlice, type SwarmStore } from "@/lib/swarmStore";
 import { cn } from "@/lib/utils";
 
@@ -33,6 +33,12 @@ function AgentCommsPopoverComponent({
   onClose,
 }: AgentCommsPopoverProps) {
   const { commsLog, agentsEnabled } = useSwarmSlice(swarmStore, "comms");
+  const [agentFilter, setAgentFilter] = useState<"all" | AgentId>("all");
+
+  const filteredLog =
+    agentFilter === "all"
+      ? commsLog
+      : commsLog.filter((entry) => entry.agent === agentFilter);
 
   return (
     <AnimatePresence>
@@ -78,15 +84,56 @@ function AgentCommsPopoverComponent({
             </button>
           </div>
 
+          <div
+            role="tablist"
+            aria-label="Filter comms by agent"
+            className="px-2.5 py-1.5 border-b border-white/[0.06] flex items-center gap-1 shrink-0 bg-[#07070A]"
+          >
+            {(["all", ...AGENT_IDS] as const).map((filter) => {
+              const active = agentFilter === filter;
+              const meta = filter === "all" ? null : AGENT_META[filter];
+              return (
+                <button
+                  key={filter}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setAgentFilter(filter)}
+                  className={cn(
+                    "px-2 py-0.5 rounded-full font-mono text-[10px] font-medium border transition-colors inline-flex items-center gap-1",
+                    active
+                      ? "bg-white/[0.12] border-white/[0.18] text-[#FAFAFA]"
+                      : "bg-transparent border-transparent text-[#71717A] hover:text-[#D4D4D8] hover:bg-white/[0.04]"
+                  )}
+                >
+                  {meta && (
+                    <span
+                      style={{ backgroundColor: meta.color }}
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>{meta ? meta.name : "All"}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="flex-1 overflow-y-auto overscroll-contain p-2 space-y-1">
-            {commsLog.length === 0 ? (
+            {filteredLog.length === 0 ? (
               <div className="px-2 py-5 text-center text-[11px] text-[#71717A] leading-relaxed">
-                Scout, Architect, and Chaos patrol automatically.
-                <br />
-                Press <kbd className="font-mono text-[#D4D4D8] px-1 py-px rounded bg-white/[0.08]">/</kbd> on the canvas to chat directly.
+                {commsLog.length === 0 ? (
+                  <>
+                    Scout, Architect, and Chaos patrol automatically.
+                    <br />
+                    Press <kbd className="font-mono text-[#D4D4D8] px-1 py-px rounded bg-white/[0.08]">/</kbd> on the canvas to chat directly.
+                  </>
+                ) : (
+                  <>No messages from {AGENT_META[agentFilter as AgentId]?.name ?? "agent"} yet.</>
+                )}
               </div>
             ) : (
-              commsLog.map((entry) => {
+              filteredLog.map((entry) => {
                 const isUser = entry.agent === "user";
                 const meta = isUser
                   ? null

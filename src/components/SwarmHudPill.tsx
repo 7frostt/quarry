@@ -4,7 +4,6 @@ import { memo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   CheckCircle2,
-  FastForward,
   Pause,
   Play,
   RotateCcw,
@@ -17,7 +16,6 @@ import { cn, formatLatency } from "@/lib/utils";
 interface SwarmHudPillProps {
   swarmStore: SwarmStore;
   onTogglePause: () => void;
-  onToggleSpeed: () => void;
   onCancel: () => void;
   onDismissSummary: () => void;
   onRevertAndReplay: () => void;
@@ -26,7 +24,6 @@ interface SwarmHudPillProps {
 function SwarmHudPillComponent({
   swarmStore,
   onTogglePause,
-  onToggleSpeed,
   onCancel,
   onDismissSummary,
   onRevertAndReplay,
@@ -104,22 +101,6 @@ function SwarmHudPillComponent({
                 ) : (
                   <Pause className="w-3 h-3" aria-hidden="true" />
                 )}
-              </button>
-
-              <button
-                type="button"
-                onClick={onToggleSpeed}
-                title="Toggle Swarm speed (1x / 2x)"
-                aria-pressed={swarmState.speed === 2}
-                className={cn(
-                  "h-6 px-2 rounded-full font-mono text-[10px] font-semibold inline-flex items-center gap-0.5 border transition-colors",
-                  swarmState.speed === 2
-                    ? "bg-white/[0.16] text-white border-white/25"
-                    : "bg-white/[0.05] text-[#A1A1AA] border-white/[0.08] hover:text-white"
-                )}
-              >
-                <FastForward className="w-2.5 h-2.5" aria-hidden="true" />
-                <span>{swarmState.speed}×</span>
               </button>
 
               <button

@@ -50,6 +50,7 @@ interface SchemaCanvasProps {
   fitViewTrigger: number;
   selectedTable: string | null;
   onSelectTable: (tableName: string | null) => void;
+  onDoubleClickTable: (tableName: string) => void;
   highlightedTables: string[];
   hoveredTable: string | null;
   hoveredEdgeId: string | null;
@@ -79,6 +80,7 @@ function SchemaCanvasComponent({
   fitViewTrigger,
   selectedTable,
   onSelectTable,
+  onDoubleClickTable,
   highlightedTables,
   hoveredTable,
   hoveredEdgeId,
@@ -257,6 +259,13 @@ function SchemaCanvasComponent({
     [onSelectTable]
   );
 
+  const handleNodeDoubleClick: NodeMouseHandler<Node<TableNodeData>> = useCallback(
+    (_event, node) => {
+      onDoubleClickTable(node.id);
+    },
+    [onDoubleClickTable]
+  );
+
   const handleNodeDragStart: OnNodeDrag<Node<TableNodeData>> = useCallback(
     (_event, node) => {
       onNodeDragStartTable(node.id);
@@ -309,6 +318,7 @@ function SchemaCanvasComponent({
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onNodeClick={handleNodeClick}
+        onNodeDoubleClick={handleNodeDoubleClick}
         onNodeDragStart={handleNodeDragStart}
         onNodeDragStop={handleNodeDragStop}
         onNodeMouseEnter={handleNodeMouseEnter}

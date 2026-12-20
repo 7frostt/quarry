@@ -60,6 +60,7 @@ export interface AgentCursorState {
   messageSeq: number;
   visible: boolean;
   mood: AgentMood;
+  isTyping?: boolean;
 }
 
 export interface AgentLogEntry {
@@ -86,7 +87,6 @@ export interface SwarmRunState {
   currentLabel: string | null;
   estimatedTotalSec: number;
   remainingSec: number;
-  speed: 1 | 2;
   baselineLatencyMs: number;
   baselineHealthScore: number;
 }
@@ -163,7 +163,6 @@ export function createInitialSwarmState(): SwarmRunState {
     currentLabel: null,
     estimatedTotalSec: 0,
     remainingSec: 0,
-    speed: 1,
     baselineLatencyMs: 0,
     baselineHealthScore: 0,
   };
@@ -201,13 +200,11 @@ export function computeAgentBounds(
 
 export function calculateSwarmEtaSeconds(
   unfixedCount: number,
-  totalRows: number,
-  speed: 1 | 2 = 1
+  totalRows: number
 ): number {
   if (unfixedCount <= 0) return 0;
-  const raw = 3.5 + unfixedCount * 0.75 + Math.log10(Math.max(10, totalRows) + 10) * 0.25;
-  const clamped = Math.min(11.5, Math.max(4.5, raw));
-  return Math.round((clamped / speed) * 10) / 10;
+  const raw = 2.8 + unfixedCount * 0.62 + Math.log10(Math.max(10, totalRows) + 10) * 0.2;
+  return Math.round(Math.min(9.2, Math.max(4.8, raw)) * 10) / 10;
 }
 
 // Spread landing edges around the node so staggered bubbles don't obscure each other
@@ -285,6 +282,7 @@ export function createInitialAgents(
       messageSeq: 0,
       visible: true,
       mood: "idle",
+      isTyping: false,
     },
     architect: {
       id: "architect",
@@ -296,6 +294,7 @@ export function createInitialAgents(
       messageSeq: 0,
       visible: true,
       mood: "idle",
+      isTyping: false,
     },
     chaos: {
       id: "chaos",
@@ -307,6 +306,7 @@ export function createInitialAgents(
       messageSeq: 0,
       visible: true,
       mood: "idle",
+      isTyping: false,
     },
   };
 }
@@ -345,6 +345,7 @@ export function buildSwarmStepDialogue(
       [
         { id: "rs-1", text: `@Architect, ${issue.table}.${cols} is shadowed by a composite` },
         { id: "rs-2", text: `duplicate B-Tree on ${issue.table}.${cols}; safe to drop` },
+        { id: "rs-3", text: `leftmost prefix already covers ${issue.table}.${cols}` },
       ],
       usedIds,
       stepIndex
@@ -353,6 +354,7 @@ export function buildSwarmStepDialogue(
       [
         { id: "ra-1", text: `leftmost-prefix covers ${dropName}; reclaiming ${reclaimed}` },
         { id: "ra-2", text: `dropping redundant ${dropName} CONCURRENTLY` },
+        { id: "ra-3", text: `cleaning duplicate ${dropName}; saving ${reclaimed} RAM` },
       ],
       usedIds,
       stepIndex
@@ -361,6 +363,7 @@ export function buildSwarmStepDialogue(
       [
         { id: "rc-1", text: `fewer indexes = faster INSERTs, love to see it` },
         { id: "rc-2", text: `trimmed dead weight; write amplification dropping` },
+        { id: "rc-3", text: `reclaimed ${reclaimed} shared buffers without a lock` },
       ],
       usedIds,
       stepIndex
@@ -512,6 +515,7 @@ export function buildSwarmWrapUp(
       [
         { id: "wu-a1", text: `${afterHealth}/100 health. zero sequential scans left` },
         { id: "wu-a2", text: `all ${fixedCount} fixes live. ${formatLatency(afterLatencyMs)} total` },
+        { id: "wu-a3", text: `${afterHealth}/100 locked in. zero table locks used` },
       ],
       usedIds
     );
@@ -522,6 +526,11 @@ export function buildSwarmWrapUp(
           id: "wu-c1",
           agent: "chaos" as const,
           text: `fine, ${formatLatency(afterLatencyMs)} is clean. watching +${writeTaxPct}% write tax`,
+        },
+        {
+          id: "wu-s2",
+          agent: "scout" as const,
+          text: `prod DBA can actually sleep tonight`,
         },
       ],
       usedIds
@@ -873,43 +882,328 @@ export function buildResetReaction(
   };
 }
 
+export function buildFileDropHuddle(
+  filename: string,
+  schema: SchemaModel,
+  simulation: SimulationResult,
+  usedIds: Set<string>
+): { beat1: AgentBeat; beat2: AgentBeat; beat3: AgentBeat } {
+  const unfixed = simulation.issues.filter((i) => !i.isApplied);
+  const unfixedFks = unfixed.filter((i) => i.type === "UNINDEXED_FK").length;
+  const worst = [...schema.tables].sort(
+    (a, b) =>
+      (simulation.tableMetrics[b.name]?.estimatedLatencyMs ?? 0) -
+      (simulation.tableMetrics[a.name]?.estimatedLatencyMs ?? 0)
+  )[0];
+  const worstName = worst?.name ?? schema.tables[0]?.name ?? null;
+  const worstLat = formatLatency(
+    worst ? simulation.tableMetrics[worst.name]?.estimatedLatencyMs ?? 1 : 1
+  );
+  const worstRows = formatRowCount(
+    worst ? simulation.tableMetrics[worst.name]?.estimatedRows ?? simulation.baseRowScale : simulation.baseRowScale
+  );
+
+  const sLine = pickFromPool(
+    [
+      {
+        id: "fd-s1",
+        text: `oh nice, ${filename}: ${schema.tables.length} tables, ${unfixedFks} unindexed FKs`,
+      },
+      {
+        id: "fd-s2",
+        text: `parsed ${filename} (${schema.tables.length}t, ${unfixed.length} bottlenecks)`,
+      },
+      {
+        id: "fd-s3",
+        text: `fresh drop ${filename}: spotted ${unfixedFks} hot FK gap(s)`,
+      },
+    ],
+    usedIds
+  );
+
+  if (simulation.healthScore >= 90 || unfixed.length === 0) {
+    return {
+      beat1: {
+        agent: "scout",
+        table: worstName,
+        column: null,
+        text: clipLine(sLine.text),
+        mood: "celebrating",
+      },
+      beat2: {
+        agent: "chaos",
+        table: worstName,
+        column: null,
+        text: clipLine(`${simulation.healthScore}/100 already? try cranking scale to 10M`),
+        mood: "idle",
+      },
+      beat3: {
+        agent: "architect",
+        table: worstName,
+        column: null,
+        text: clipLine(`clean DDL in ${filename}; ready for stress testing`),
+        mood: "celebrating",
+      },
+    };
+  }
+
+  const cLine = pickFromPool(
+    [
+      { id: "fd-c1", text: `${worstName} is taking ${worstLat} at ${worstRows} rows, oof` },
+      { id: "fd-c2", text: `yikes, ${worstName} is wide open (${worstLat} seq scan)` },
+      { id: "fd-c3", text: `one spike on ${worstName} and ${worstLat} turns ugly` },
+    ],
+    usedIds
+  );
+  const aLine = pickFromPool(
+    [
+      { id: "fd-a1", text: `queued ${unfixed.length} CONCURRENTLY fix(es). hit Apply All` },
+      { id: "fd-a2", text: `fix plan ready for ${worstName} + ${Math.max(0, unfixed.length - 1)} more` },
+      { id: "fd-a3", text: `say the word and Swarm patches all ${unfixed.length} traps` },
+    ],
+    usedIds
+  );
+
+  return {
+    beat1: { agent: "scout", table: worstName, column: null, text: clipLine(sLine.text), mood: "scanning" },
+    beat2: { agent: "chaos", table: worstName, column: null, text: clipLine(cLine.text), mood: "warning" },
+    beat3: { agent: "architect", table: worstName, column: null, text: clipLine(aLine.text), mood: "fixing" },
+  };
+}
+
+export function buildLockAuditorReaction(
+  schema: SchemaModel,
+  usedIds: Set<string>
+): { beat1: AgentBeat; beat2: AgentBeat } {
+  const target = schema.tables[0]?.name ?? null;
+  const cLine = pickFromPool(
+    [
+      { id: "la-c1", text: `ACCESS EXCLUSIVE locks stall every read & write in prod` },
+      { id: "la-c2", text: `one bad ALTER TABLE can queue 1000s of connections` },
+      { id: "la-c3", text: `checking DDL for silent table-rewrite lock outages` },
+    ],
+    usedIds
+  );
+  const aLine = pickFromPool(
+    [
+      { id: "la-a1", text: `always pair CONCURRENTLY, NOT VALID, and lock_timeout` },
+      { id: "la-a2", text: `split constraint adds + validate so traffic flows cleanly` },
+      { id: "la-a3", text: `non-blocking rewrites keep P99 flat during deploys` },
+    ],
+    usedIds
+  );
+  return {
+    beat1: { agent: "chaos", table: target, column: null, text: clipLine(cLine.text), mood: "warning" },
+    beat2: { agent: "architect", table: target, column: null, text: clipLine(aLine.text), mood: "fixing" },
+  };
+}
+
 export function buildQueryPlanReaction(
   result: QuerySimulationResult,
   usedIds: Set<string>
-): AgentBeat {
+): { beat1: AgentBeat; beat2?: AgentBeat } {
   const primary = result.involvedTables[0] ?? null;
   const latStr = formatLatency(result.estimatedTimeMs);
+  const buffers = result.totalSharedBuffers.toLocaleString("en-US");
 
   if (result.scanType === "Seq Scan" || result.status !== "healthy") {
     const line = pickFromPool(
       [
-        { id: "qp-bad-1", text: `that hits a ${result.scanType} on ${primary ?? "table"} (${latStr})` },
-        { id: "qp-bad-2", text: `${result.scanType} spotted (${latStr}); check the Plan drawer` },
+        { id: "qp-bad-1", text: `${result.scanType} reading ${buffers} 8KB pages (${latStr})` },
+        { id: "qp-bad-2", text: `${result.scanType} on ${primary ?? "table"} (${buffers} buffers)` },
+        { id: "qp-bad-3", text: `cost spike: ${latStr} & ${buffers} pages; open Plan drawer` },
       ],
       usedIds
     );
+    const beat2 =
+      result.speedupMultiplier > 1.5
+        ? {
+            agent: "architect" as const,
+            table: primary,
+            column: null,
+            text: clipLine(
+              pickFromPool(
+                [
+                  { id: "qp-sp-1", text: `${result.speedupMultiplier}x faster once indexed (${result.bufferReductionPct}% fewer pages)` },
+                  { id: "qp-sp-2", text: `indexing cuts that ${result.speedupMultiplier}x faster post-fix` },
+                ],
+                usedIds
+              ).text
+            ),
+            mood: "fixing" as const,
+          }
+        : undefined;
     return {
-      agent: "scout",
-      table: primary,
-      column: null,
-      text: clipLine(line.text),
-      mood: "warning",
+      beat1: { agent: "scout", table: primary, column: null, text: clipLine(line.text), mood: "warning" },
+      beat2,
     };
   }
 
   const line = pickFromPool(
     [
-      { id: "qp-ok-1", text: `clean ${result.scanType} on ${primary ?? "table"} (${latStr})` },
-      { id: "qp-ok-2", text: `fast B-Tree hit (${latStr}), minimal buffer reads` },
+      { id: "qp-ok-1", text: `clean ${result.scanType}: only ${buffers} pages (${latStr})` },
+      { id: "qp-ok-2", text: `fast B-Tree hit (${latStr}), ${buffers} buffers touched` },
+      { id: "qp-ok-3", text: `tight index path on ${primary ?? "table"} (${latStr})` },
     ],
     usedIds
   );
   return {
-    agent: "scout",
-    table: primary,
-    column: null,
-    text: clipLine(line.text),
-    mood: "celebrating",
+    beat1: { agent: "scout", table: primary, column: null, text: clipLine(line.text), mood: "celebrating" },
+  };
+}
+
+export function buildIdleMiniDialogue(
+  schema: SchemaModel,
+  simulation: SimulationResult,
+  usedIds: Set<string>
+): { beat1: AgentBeat; beat2: AgentBeat } | null {
+  const unfixed = simulation.issues.filter((i) => !i.isApplied);
+  const redundant = unfixed.find((i) => i.type === "REDUNDANT_INDEX");
+  const wide = [...schema.tables].sort((a, b) => b.avgRowBytes - a.avgRowBytes)[0];
+  const hottest = [...schema.tables].sort(
+    (a, b) =>
+      (simulation.tableMetrics[b.name]?.estimatedLatencyMs ?? 0) -
+      (simulation.tableMetrics[a.name]?.estimatedLatencyMs ?? 0)
+  )[0];
+  const t0 = hottest?.name ?? schema.tables[0]?.name ?? null;
+
+  if (unfixed.length === 0 || simulation.healthScore >= 100) {
+    const pair = pickFromPool(
+      [
+        {
+          id: "id-100-1",
+          a: "architect" as const,
+          b: "chaos" as const,
+          t1: `${simulation.healthScore}/100 health. prod DBA can actually sleep tonight`,
+          t2: `still waiting for you to crank it to 10M tho`,
+        },
+        {
+          id: "id-100-2",
+          a: "scout" as const,
+          b: "architect" as const,
+          t1: `zero seq scans left across ${formatRowCount(simulation.totalEstimatedRows)} rows`,
+          t2: `export the CONCURRENTLY script whenever you're ready`,
+        },
+        {
+          id: "id-100-3",
+          a: "chaos" as const,
+          b: "scout" as const,
+          t1: `alright, even max QPS looks boring on ${t0 ?? "these tables"}`,
+          t2: `boring in production is literally the goal`,
+        },
+      ],
+      usedIds
+    );
+    return {
+      beat1: { agent: pair.a, table: t0, column: null, text: clipLine(pair.t1), mood: "celebrating" },
+      beat2: { agent: pair.b, table: t0, column: null, text: clipLine(pair.t2), mood: "idle" },
+    };
+  }
+
+  const pairs: Array<{
+    id: string;
+    a: AgentId;
+    b: AgentId;
+    table: string | null;
+    col: string | null;
+    t1: string;
+    t2: string;
+    m1: AgentMood;
+    m2: AgentMood;
+  }> = [];
+
+  if (redundant) {
+    const reclaimed = redundant.reclaimedMb ? formatSizeMb(redundant.reclaimedMb) : "RAM";
+    pairs.push({
+      id: "id-red-1",
+      a: "scout",
+      b: "architect",
+      table: redundant.table,
+      col: redundant.columns[0] ?? null,
+      t1: `yo, ${redundant.table}.${redundant.columns[0]} overlaps a composite`,
+      t2: `yup, leftmost-prefix covers it. dropping saves ${reclaimed}`,
+      m1: "scanning",
+      m2: "fixing",
+    });
+  }
+
+  if (wide) {
+    const wLat = formatLatency(simulation.tableMetrics[wide.name]?.estimatedLatencyMs ?? 1);
+    const hasJsonb = wide.columns.some((c) => c.type.toLowerCase().includes("json"));
+    pairs.push(
+      {
+        id: "id-wd-1",
+        a: "chaos",
+        b: "scout",
+        table: wide.name,
+        col: null,
+        t1: hasJsonb
+          ? `${wide.name} stuffing JSONB at ${wide.avgRowBytes}B/row, oof`
+          : `${wide.name} at ${wide.avgRowBytes}B/row eats 8KB pages fast`,
+        t2: `yup, full scans on ${wide.name} already cost ${wLat}`,
+        m1: "warning",
+        m2: "scanning",
+      },
+      {
+        id: "id-wt-1",
+        a: "chaos",
+        b: "architect",
+        table: wide.name,
+        col: null,
+        t1: `write tax at +${simulation.writeTaxPct}% across +${formatSizeMb(simulation.totalIndexMb)} idx`,
+        t2: `still way cheaper than ${wLat} seq scans under load`,
+        m1: "warning",
+        m2: "idle",
+      }
+    );
+  }
+
+  if (hottest && unfixed[0]) {
+    const iss = unfixed[0];
+    const col = iss.columns[0] ?? "id";
+    pairs.push(
+      {
+        id: "id-hot-1",
+        a: "scout",
+        b: "chaos",
+        table: iss.table,
+        col,
+        t1: `${iss.table}.${col} hits ${formatLatency(iss.beforeMs)} unindexed`,
+        t2: `hit Stress Test and watch that edge light up red`,
+        m1: "scanning",
+        m2: "warning",
+      },
+      {
+        id: "id-hot-2",
+        a: "chaos",
+        b: "architect",
+        table: iss.table,
+        col,
+        t1: `${unfixed.length} open traps at ${simulation.healthScore}/100 health`,
+        t2: `one Swarm Fix takes us past 90/100 zero-lock`,
+        m1: "warning",
+        m2: "fixing",
+      }
+    );
+  }
+
+  if (pairs.length === 0) return null;
+  const chosen = pickFromPool(pairs, usedIds);
+  return {
+    beat1: {
+      agent: chosen.a,
+      table: chosen.table,
+      column: chosen.col,
+      text: clipLine(chosen.t1),
+      mood: chosen.m1,
+    },
+    beat2: {
+      agent: chosen.b,
+      table: chosen.table,
+      column: chosen.col,
+      text: clipLine(chosen.t2),
+      mood: chosen.m2,
+    },
   };
 }
 

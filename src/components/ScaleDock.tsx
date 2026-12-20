@@ -88,9 +88,12 @@ const AgentsMenuButton = memo(function AgentsMenuButton({
   onToggleAgentsEnabled: () => void;
   onFocusTable: (tableName: string) => void;
 }) {
-  const agentsEnabled = useSwarmSlice(swarmStore, "comms").agentsEnabled;
+  const { agentsEnabled, commsLog } = useSwarmSlice(swarmStore, "comms");
   const [isCommsOpen, setIsCommsOpen] = useState(false);
+  const [seenLogId, setSeenLogId] = useState<string | null>(null);
   const commsRef = useRef<HTMLDivElement>(null);
+  const latestLogId = commsLog[0]?.id ?? null;
+  const hasUnread = !isCommsOpen && Boolean(latestLogId && latestLogId !== seenLogId);
 
   useEffect(() => {
     if (!isCommsOpen) return;
@@ -115,9 +118,19 @@ const AgentsMenuButton = memo(function AgentsMenuButton({
       <motion.button
         type="button"
         whileTap={{ scale: 0.95 }}
-        onClick={() => setIsCommsOpen((prev) => !prev)}
+        onClick={() => {
+          setIsCommsOpen((prev) => {
+            const next = !prev;
+            if (next) setSeenLogId(latestLogId);
+            return next;
+          });
+        }}
         aria-expanded={isCommsOpen}
-        title="Live Agents & Comms Log (Press / on canvas to chat)"
+        title={
+          hasUnread
+            ? "New agent comms (Click to view · Press / on canvas to chat)"
+            : "Live Agents & Comms Log (Press / on canvas to chat)"
+        }
         className={cn(
           "h-7 px-2 rounded-full border text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors",
           isCommsOpen
@@ -127,13 +140,17 @@ const AgentsMenuButton = memo(function AgentsMenuButton({
       >
         <Bot className="w-3 h-3 text-[#A1A1AA]" aria-hidden="true" />
         <span className="hidden 2xl:inline">Agents</span>
-        <span
-          className={cn(
-            "w-1.5 h-1.5 rounded-full shrink-0",
-            agentsEnabled ? "bg-[#34D399]" : "bg-[#52525B]"
+        <span className="relative inline-flex items-center justify-center w-1.5 h-1.5 shrink-0" aria-hidden="true">
+          {hasUnread && agentsEnabled && (
+            <span className="absolute inline-flex h-full w-full rounded-full bg-[#34D399] opacity-75 animate-ping" />
           )}
-          aria-hidden="true"
-        />
+          <span
+            className={cn(
+              "relative inline-flex w-1.5 h-1.5 rounded-full",
+              agentsEnabled ? "bg-[#34D399]" : "bg-[#52525B]"
+            )}
+          />
+        </span>
       </motion.button>
 
       <AgentCommsPopover

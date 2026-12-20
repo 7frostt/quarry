@@ -4,6 +4,11 @@ import type { SchemaDialect, SchemaModel } from "@/types/schema";
 export const ALLOWED_SCHEMA_EXTENSIONS = [".sql", ".prisma", ".ts", ".txt"] as const;
 export const MAX_SCHEMA_FILE_BYTES = 2 * 1024 * 1024; // 2 MB
 
+export function formatFileSizeKb(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  return `${(bytes / 1024).toFixed(1)} KB`;
+}
+
 export function hasAllowedSchemaExtension(filename: string): boolean {
   const lower = filename.toLowerCase();
   return ALLOWED_SCHEMA_EXTENSIONS.some((ext) => lower.endsWith(ext));
@@ -26,7 +31,13 @@ function buildCleanTitle(filename: string): string {
 export function readSchemaFileWithFileReader(
   file: File
 ): Promise<
-  | { ok: true; text: string; filename: string; dialectHint: SchemaDialect | "auto" }
+  | {
+      ok: true;
+      text: string;
+      filename: string;
+      fileSizeBytes: number;
+      dialectHint: SchemaDialect | "auto";
+    }
   | { ok: false; error: string }
 > {
   return new Promise((resolve) => {
@@ -66,6 +77,7 @@ export function readSchemaFileWithFileReader(
         ok: true,
         text: content,
         filename: file.name,
+        fileSizeBytes: file.size,
         dialectHint: detectDialectFromFilename(file.name),
       });
     };
@@ -81,6 +93,7 @@ export async function importLocalSchemaFile(file: File): Promise<
       ok: true;
       schema: SchemaModel;
       filename: string;
+      fileSizeBytes: number;
       rawText: string;
       dialect: SchemaDialect;
     }
@@ -88,6 +101,7 @@ export async function importLocalSchemaFile(file: File): Promise<
       ok: false;
       error: string;
       filename: string;
+      fileSizeBytes?: number;
       rawText?: string;
       dialect?: SchemaDialect;
     }
@@ -109,6 +123,7 @@ export async function importLocalSchemaFile(file: File): Promise<
       ok: false,
       error: `Failed to parse "${read.filename}": ${firstErr}`,
       filename: read.filename,
+      fileSizeBytes: read.fileSizeBytes,
       rawText: read.text,
       dialect: parsed.dialect,
     };
@@ -118,6 +133,7 @@ export async function importLocalSchemaFile(file: File): Promise<
     ok: true,
     schema: parsed.schema,
     filename: read.filename,
+    fileSizeBytes: read.fileSizeBytes,
     rawText: read.text,
     dialect: parsed.dialect,
   };

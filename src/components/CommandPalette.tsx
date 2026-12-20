@@ -47,6 +47,7 @@ interface CommandPaletteProps {
   onCopyPrMarkdown: () => void;
   onToggleStressTest?: () => void;
   onToggleAgents?: () => void;
+  onOpenShortcuts?: () => void;
 }
 
 function CommandIcon({ kind }: { kind: CommandPaletteItem["icon"] }) {
@@ -96,6 +97,7 @@ export function CommandPalette({
   onCopyPrMarkdown,
   onToggleStressTest,
   onToggleAgents,
+  onOpenShortcuts,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -208,7 +210,19 @@ export function CommandPalette({
         hint: "Clipboard",
         icon: "export",
         onSelect: onCopyPrMarkdown,
-      }
+      },
+      ...(onOpenShortcuts
+        ? [
+            {
+              id: "action:shortcuts",
+              group: "Actions",
+              label: "Keyboard Shortcuts",
+              hint: "?",
+              icon: "audit" as const,
+              onSelect: onOpenShortcuts,
+            },
+          ]
+        : [])
     );
 
     for (const preset of presets) {
@@ -261,6 +275,7 @@ export function CommandPalette({
     onCopyPrMarkdown,
     onToggleStressTest,
     onToggleAgents,
+    onOpenShortcuts,
     onSelectPreset,
     onSetScale,
     onSetWorkload,

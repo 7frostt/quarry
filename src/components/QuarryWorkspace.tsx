@@ -14,6 +14,7 @@ import { ScaleDock } from "@/components/ScaleDock";
 import { InspectorPanel } from "@/components/InspectorPanel";
 import { ExplainPlanDrawer } from "@/components/ExplainPlanDrawer";
 import { CommandPalette } from "@/components/CommandPalette";
+import { KeyboardShortcutsModal } from "@/components/KeyboardShortcutsModal";
 import { SwarmHudPill } from "@/components/SwarmHudPill";
 import { StressTelemetryCard } from "@/components/StressTelemetryCard";
 import {
@@ -169,6 +170,7 @@ export function QuarryWorkspace({
   const [showMiniMap, setShowMiniMap] = useState<boolean>(true);
 
   const [isInspectorOpen, setIsInspectorOpen] = useState<boolean>(true);
+  const [inspectorTab, setInspectorTab] = useState<"bottlenecks" | "table">("bottlenecks");
   const [editorState, setEditorState] = useState<{
     open: boolean;
     tab: SchemaModalTab;
@@ -176,6 +178,7 @@ export function QuarryWorkspace({
   const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
   const [isCloudModalOpen, setIsCloudModalOpen] = useState<boolean>(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState<boolean>(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
   const [isSwitchingPreset, setIsSwitchingPreset] = useState<boolean>(false);
   const [isCanvasFileDragging, setIsCanvasFileDragging] = useState<boolean>(false);
   const [shareCopied, setShareCopied] = useState<boolean>(false);
@@ -191,7 +194,8 @@ export function QuarryWorkspace({
     | ((
         nextSchema: SchemaModel,
         nextPositions: Record<string, { x: number; y: number }>,
-        sourceLabel?: string
+        sourceLabel?: string,
+        options?: { isFileUpload?: boolean }
       ) => void)
     | null
   >(null);
@@ -326,41 +330,6 @@ export function QuarryWorkspace({
     showToast("Redid index change");
   }, [redoStack, appliedFixIds, customIndexes, showToast]);
 
-  // Global keyboard shortcuts: Cmd/Ctrl+K, Cmd/Ctrl+S, Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z
-  useEffect(() => {
-    const handleGlobalKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isTextField =
-        target?.tagName === "TEXTAREA" ||
-        (target?.tagName === "INPUT" &&
-          (target as HTMLInputElement).type !== "range");
-
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setIsPaletteOpen((prev) => !prev);
-        return;
-      }
-
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        setIsCloudModalOpen(true);
-        return;
-      }
-
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !isTextField) {
-        e.preventDefault();
-        if (e.shiftKey) {
-          handleRedo();
-        } else {
-          handleUndo();
-        }
-      }
-    };
-
-    window.addEventListener("keydown", handleGlobalKey);
-    return () => window.removeEventListener("keydown", handleGlobalKey);
-  }, [handleUndo, handleRedo]);
-
   const handleSelectPreset = useCallback(
     (presetId: string) => {
       const preset = PRESET_SCHEMAS.find((p) => p.id === presetId);
@@ -400,7 +369,10 @@ export function QuarryWorkspace({
   );
 
   const handleApplyCustomSchema = useCallback(
-    (nextSchema: SchemaModel) => {
+    (
+      nextSchema: SchemaModel,
+      options?: { sourceLabel?: string; isFileUpload?: boolean }
+    ) => {
       setIsCustomSchema(true);
       setActiveCloudWorkspace(null);
       setSchema(nextSchema);
@@ -421,8 +393,15 @@ export function QuarryWorkspace({
       );
       setInitialPositions(nextPos);
       setLayoutResetKey((n) => n + 1);
-      swarmResetRef.current?.(nextSchema, nextPos, nextSchema.name);
-      showToast(`Loaded ${nextSchema.name}`);
+      swarmResetRef.current?.(
+        nextSchema,
+        nextPos,
+        options?.sourceLabel ?? nextSchema.name,
+        options?.isFileUpload ? { isFileUpload: true } : undefined
+      );
+      if (!options?.isFileUpload) {
+        showToast(`Loaded ${nextSchema.name}`);
+      }
     },
     [layoutDirection, showToast]
   );
@@ -498,6 +477,15 @@ export function QuarryWorkspace({
       seq: (prev?.seq ?? 0) + 1,
     }));
   }, []);
+
+  const handleDoubleClickTable = useCallback(
+    (tableName: string) => {
+      setIsInspectorOpen(true);
+      setInspectorTab("table");
+      handleFocusTable(tableName);
+    },
+    [handleFocusTable]
+  );
 
   const handleToggleFix = useCallback(
     (issueId: string) => {
@@ -614,7 +602,11 @@ export function QuarryWorkspace({
   ]);
 
   const isAnyModalOpen =
-    editorState.open || isExportOpen || isCloudModalOpen || isPaletteOpen;
+    editorState.open ||
+    isExportOpen ||
+    isCloudModalOpen ||
+    isPaletteOpen ||
+    isShortcutsOpen;
 
   const unfixedIssueCount = useMemo(
     () => simulation.issues.filter((i) => !i.isApplied).length,
@@ -689,6 +681,95 @@ export function QuarryWorkspace({
     setActiveQueryOverride(null);
     setQueryError(null);
   }, []);
+
+  // Global keyboard shortcuts: Cmd/Ctrl+K, Cmd/Ctrl+S, Cmd/Ctrl+Z, ?, F, Esc
+  useEffect(() => {
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTextField =
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        Boolean(target?.isContentEditable) ||
+        (target?.tagName === "INPUT" &&
+          (target as HTMLInputElement).type !== "range");
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setIsPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        setIsCloudModalOpen(true);
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !isTextField) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return;
+      }
+
+      if (e.key === "Escape") {
+        if (isShortcutsOpen) {
+          setIsShortcutsOpen(false);
+          return;
+        }
+        if (isPaletteOpen) {
+          setIsPaletteOpen(false);
+          return;
+        }
+        if (editorState.open) {
+          setEditorState((prev) => ({ ...prev, open: false }));
+          return;
+        }
+        if (isExportOpen) {
+          setIsExportOpen(false);
+          return;
+        }
+        if (isCloudModalOpen) {
+          setIsCloudModalOpen(false);
+          return;
+        }
+        if (activeQueryPrompt) {
+          handleClearQuery();
+        }
+        return;
+      }
+
+      if (!isTextField && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.key === "?") {
+          e.preventDefault();
+          setIsShortcutsOpen((prev) => !prev);
+          return;
+        }
+        if ((e.key === "f" || e.key === "F") && !isAnyModalOpen) {
+          e.preventDefault();
+          handleFitView();
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleGlobalKey);
+    return () => window.removeEventListener("keydown", handleGlobalKey);
+  }, [
+    handleUndo,
+    handleRedo,
+    handleFitView,
+    handleClearQuery,
+    isShortcutsOpen,
+    isPaletteOpen,
+    editorState.open,
+    isExportOpen,
+    isCloudModalOpen,
+    isAnyModalOpen,
+    activeQueryPrompt,
+  ]);
 
   const handleShareStateless = useCallback(async () => {
     const hash = encodeShareHash({
@@ -832,7 +913,10 @@ export function QuarryWorkspace({
         return;
       }
 
-      handleApplyCustomSchema(result.schema);
+      handleApplyCustomSchema(result.schema, {
+        sourceLabel: result.filename,
+        isFileUpload: true,
+      });
       if (switchTimerRef.current) clearTimeout(switchTimerRef.current);
       setIsSwitchingPreset(true);
       switchTimerRef.current = setTimeout(() => {
@@ -944,6 +1028,7 @@ export function QuarryWorkspace({
                 fitViewTrigger={fitViewTrigger}
                 selectedTable={selectedTable}
                 onSelectTable={setSelectedTable}
+                onDoubleClickTable={handleDoubleClickTable}
                 highlightedTables={queryResult?.involvedTables ?? []}
                 hoveredTable={hoveredTable}
                 hoveredEdgeId={hoveredEdgeId}
@@ -975,7 +1060,6 @@ export function QuarryWorkspace({
             <SwarmHudPill
               swarmStore={swarm.store}
               onTogglePause={swarm.togglePauseSwarm}
-              onToggleSpeed={swarm.toggleSwarmSpeed}
               onCancel={swarm.cancelSwarm}
               onDismissSummary={swarm.dismissSwarmSummary}
               onRevertAndReplay={swarm.revertAndReplaySwarm}
@@ -1062,10 +1146,10 @@ export function QuarryWorkspace({
                   <Upload className="w-6 h-6 text-[#34D399]" aria-hidden="true" />
                 </div>
                 <div className="text-base font-semibold text-[#FAFAFA]">
-                  Drop to analyze schema in Quarry
+                  Drop schema file to analyze in Quarry
                 </div>
                 <div className="font-mono text-[11px] text-[#A1A1AA]">
-                  Auto-detects PostgreSQL .sql, Prisma .prisma, and Drizzle .ts (max 2 MB)
+                  Supports PostgreSQL DDL, Prisma &amp; Drizzle (max 2 MB)
                 </div>
               </div>
             )}
@@ -1077,6 +1161,8 @@ export function QuarryWorkspace({
             schema={schema}
             simulation={simulation}
             selectedTable={selectedTable}
+            activeTab={inspectorTab}
+            onChangeTab={setInspectorTab}
             onSelectTable={setSelectedTable}
             onFocusTable={handleFocusTable}
             onHoverIssue={handleHoverIssue}
@@ -1108,6 +1194,12 @@ export function QuarryWorkspace({
           onCopyPrMarkdown={handleCopyPrMarkdown}
           onToggleStressTest={swarm.toggleStressTest}
           onToggleAgents={swarm.toggleAgentsEnabled}
+          onOpenShortcuts={() => setIsShortcutsOpen(true)}
+        />
+
+        <KeyboardShortcutsModal
+          isOpen={isShortcutsOpen}
+          onClose={() => setIsShortcutsOpen(false)}
         />
 
         {editorState.open && (
@@ -1118,6 +1210,7 @@ export function QuarryWorkspace({
             baseRowScale={baseRowScale}
             onClose={() => setEditorState((prev) => ({ ...prev, open: false }))}
             onApplySchema={handleApplyCustomSchema}
+            onOpenLockAuditor={swarm.reactToLockAuditorOpen}
           />
         )}
 

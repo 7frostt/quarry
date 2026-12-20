@@ -21,6 +21,7 @@ import {
   getHealthColors,
   getSeverityColors,
 } from "@/lib/utils";
+import { generateMigrationSql } from "@/lib/costEngine";
 import { RollingNumber } from "@/components/ui/RollingNumber";
 import type { SwarmStore } from "@/lib/swarmStore";
 import type { BottleneckIssue, SchemaModel, SimulationResult } from "@/types/schema";
@@ -31,6 +32,8 @@ interface InspectorPanelProps {
   schema: SchemaModel;
   simulation: SimulationResult;
   selectedTable: string | null;
+  activeTab: "bottlenecks" | "table";
+  onChangeTab: (tab: "bottlenecks" | "table") => void;
   onSelectTable: (tableName: string | null) => void;
   onFocusTable: (tableName: string) => void;
   onHoverIssue: (tableName: string | null, edgeId: string | null) => void;
@@ -72,7 +75,7 @@ const SwarmApplyAllButton = memo(function SwarmApplyAllButton({
           ? `Run Swarm Fix (~${swarmEtaSec.toFixed(1)}s)`
           : undefined
       }
-      className="h-8 px-3 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-40 text-[#050505] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+      className="h-7 px-2.5 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-40 text-[#050505] text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
     >
       <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
       <span>
@@ -116,6 +119,8 @@ function InspectorPanelComponent({
   schema,
   simulation,
   selectedTable,
+  activeTab,
+  onChangeTab,
   onSelectTable,
   onFocusTable,
   onHoverIssue,
@@ -126,9 +131,9 @@ function InspectorPanelComponent({
   swarmStore,
   swarmEtaSec = 0,
 }: InspectorPanelProps) {
-  const [activeTab, setActiveTab] = useState<"bottlenecks" | "table">("bottlenecks");
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedAllSql, setCopiedAllSql] = useState(false);
 
   if (!isOpen) return null;
 
@@ -173,6 +178,17 @@ function InspectorPanelComponent({
     }
   };
 
+  const handleCopyAllMigrationSql = async () => {
+    try {
+      const sql = generateMigrationSql(schema, simulation);
+      await navigator.clipboard.writeText(sql);
+      setCopiedAllSql(true);
+      setTimeout(() => setCopiedAllSql(false), 1600);
+    } catch {
+      // Clipboard fallback ignored silently
+    }
+  };
+
   return (
     <aside
       aria-label="Bottleneck and table inspector"
@@ -180,52 +196,83 @@ function InspectorPanelComponent({
     >
       {/* Sleek Telemetry Header */}
       <div className="p-3.5 border-b border-white/[0.08] bg-white/[0.02] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] space-y-2.5 shrink-0">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[10.5px] font-mono text-[#71717A] uppercase tracking-wider">
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[10.5px] font-mono text-[#71717A] uppercase tracking-wider whitespace-nowrap">
               Total Simulated Latency
             </div>
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-0.5">
-              <RollingNumber
-                value={simulation.totalLatencyMs}
-                format={formatLatency}
-                className="font-mono text-lg font-semibold tabular-nums text-[#FAFAFA] whitespace-nowrap"
-              />
-              {simulation.appliedCount > 0 && totalSavedPct > 0 && (
-                <span className="font-mono text-[11px] font-medium tabular-nums text-[#34D399] whitespace-nowrap">
-                  -{totalSavedPct}% vs baseline
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {simulation.appliedCount > 0 && (
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.96 }}
-                onClick={onRevertAll}
-                title="Revert all applied virtual fixes"
-                className="h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-[#A1A1AA] hover:text-[#FAFAFA] inline-flex items-center gap-1 transition-colors"
-              >
-                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Reset</span>
-              </motion.button>
-            )}
-            <SwarmApplyAllButton
-              swarmStore={swarmStore}
-              activeIssueCount={activeIssues.length}
-              swarmEtaSec={swarmEtaSec}
-              onApplyAll={onApplyAll}
-            />
             <button
               type="button"
               onClick={onCloseMobile}
               aria-label="Close inspector"
-              className="lg:hidden h-8 w-8 rounded-lg bg-white/[0.04] border border-white/[0.08] text-[#A1A1AA] hover:text-[#FAFAFA] inline-flex items-center justify-center"
+              className="lg:hidden h-6 w-6 rounded-md bg-white/[0.04] border border-white/[0.08] text-[#A1A1AA] hover:text-[#FAFAFA] inline-flex items-center justify-center"
             >
-              <X className="w-4 h-4" aria-hidden="true" />
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <RollingNumber
+                  value={simulation.totalLatencyMs}
+                  format={formatLatency}
+                  className="font-mono text-lg font-semibold tabular-nums text-[#FAFAFA] whitespace-nowrap"
+                />
+                {simulation.appliedCount > 0 && totalSavedPct > 0 && (
+                  <span className="font-mono text-[10.5px] font-medium tabular-nums text-[#34D399] whitespace-nowrap">
+                    -{totalSavedPct}% vs baseline
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              {simulation.appliedCount > 0 && (
+                <>
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => void handleCopyAllMigrationSql()}
+                    title="Copy combined migration SQL to clipboard"
+                    className={cn(
+                      "h-7 px-2 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 transition-colors",
+                      copiedAllSql
+                        ? "bg-[#10B981]/15 border-[#10B981]/40 text-[#34D399]"
+                        : "bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-[#D4D4D8] hover:text-[#FAFAFA]"
+                    )}
+                  >
+                    {copiedAllSql ? (
+                      <>
+                        <Check className="w-3 h-3" aria-hidden="true" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" aria-hidden="true" />
+                        <span>SQL</span>
+                      </>
+                    )}
+                  </motion.button>
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.96 }}
+                    onClick={onRevertAll}
+                    title="Revert all applied virtual fixes"
+                    className="h-7 px-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] inline-flex items-center gap-1 transition-colors"
+                  >
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                    <span>Reset</span>
+                  </motion.button>
+                </>
+              )}
+              <SwarmApplyAllButton
+                swarmStore={swarmStore}
+                activeIssueCount={activeIssues.length}
+                swarmEtaSec={swarmEtaSec}
+                onApplyAll={onApplyAll}
+              />
+            </div>
           </div>
         </div>
 
@@ -277,7 +324,7 @@ function InspectorPanelComponent({
             type="button"
             role="tab"
             aria-selected={activeTab === "bottlenecks"}
-            onClick={() => setActiveTab("bottlenecks")}
+            onClick={() => onChangeTab("bottlenecks")}
             className={cn(
               "relative py-1.5 px-2 rounded-md text-xs font-medium transition-colors flex items-center justify-center gap-1.5",
               activeTab === "bottlenecks"
@@ -302,7 +349,7 @@ function InspectorPanelComponent({
             type="button"
             role="tab"
             aria-selected={activeTab === "table"}
-            onClick={() => setActiveTab("table")}
+            onClick={() => onChangeTab("table")}
             className={cn(
               "relative py-1.5 px-2 rounded-md text-xs font-medium transition-colors flex items-center justify-center gap-1.5",
               activeTab === "table"

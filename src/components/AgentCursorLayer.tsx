@@ -85,7 +85,33 @@ function AgentCursorLayerComponent({ swarmStore }: AgentCursorLayerProps) {
                 </div>
 
                 <AnimatePresence mode="wait">
-                  {agent.message && (
+                  {agent.isTyping ? (
+                    <motion.div
+                      key={`${id}-typing`}
+                      initial={{ opacity: 0, scale: 0.9, y: flipUp ? 3 : -3 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.92 }}
+                      transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+                      aria-label={`${meta.name} is typing`}
+                      className={cn(
+                        "absolute border rounded-full px-2.5 py-1.5 inline-flex items-center gap-1 shadow-[0_6px_18px_rgba(0,0,0,0.8)]",
+                        OPAQUE_BUBBLE_CLASS[id],
+                        flipLeft ? "right-[14px]" : "left-[16px]",
+                        flipUp ? "bottom-[28px]" : "top-[42px]"
+                      )}
+                    >
+                      {[0, 120, 240].map((delayMs) => (
+                        <span
+                          key={delayMs}
+                          style={{
+                            backgroundColor: meta.color,
+                            animationDelay: `${delayMs}ms`,
+                          }}
+                          className="w-1.5 h-1.5 rounded-full animate-pulse"
+                        />
+                      ))}
+                    </motion.div>
+                  ) : agent.message ? (
                     <motion.div
                       key={agent.messageSeq}
                       initial={{ opacity: 0, scale: 0.92, y: flipUp ? 3 : -3 }}
@@ -101,7 +127,7 @@ function AgentCursorLayerComponent({ swarmStore }: AgentCursorLayerProps) {
                     >
                       {agent.message}
                     </motion.div>
-                  )}
+                  ) : null}
                 </AnimatePresence>
               </div>
             </motion.div>

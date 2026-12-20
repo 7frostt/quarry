@@ -10,6 +10,9 @@ import {
 import {
   AGENT_IDS,
   analyzeUserCanvasPrompt,
+  buildFileDropHuddle,
+  buildIdleMiniDialogue,
+  buildLockAuditorReaction,
   buildManualFixReaction,
   buildMidStressSwarmLines,
   buildQueryPlanReaction,
@@ -108,7 +111,6 @@ export function useAgentSwarm({
   const swarmIndexRef = useRef(0);
   const swarmPhaseRef = useRef<"scout" | "architect" | "apply">("scout");
   const swarmPausedRef = useRef(false);
-  const swarmSpeedRef = useRef<1 | 2>(1);
   const swarmRunningRef = useRef(false);
   const midStressSwarmRef = useRef(false);
   const swarmBaselineRef = useRef({
@@ -120,6 +122,8 @@ export function useAgentSwarm({
   const swarmFollowupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const swarmCountdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const replayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typingTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const ambientTickCountRef = useRef(0);
 
   // Stress execution refs
   const stressIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -211,6 +215,75 @@ export function useAgentSwarm({
     [store]
   );
 
+  const scheduleTypingTimer = useCallback((fn: () => void, ms: number) => {
+    const id = setTimeout(() => {
+      typingTimersRef.current.delete(id);
+      fn();
+    }, ms);
+    typingTimersRef.current.add(id);
+    return id;
+  }, []);
+
+  const clearTypingTimers = useCallback(() => {
+    for (const id of typingTimersRef.current) {
+      clearTimeout(id);
+    }
+    typingTimersRef.current.clear();
+  }, []);
+
+  const setAgentTyping = useCallback(
+    (
+      agent: AgentId,
+      tableName: string | null,
+      columnName: string | null,
+      mood: AgentMood = "idle",
+      stepOffset = 0
+    ) => {
+      const schemaNow = latestSchemaRef.current;
+      const positions = getPositions();
+      const tableDef = tableName
+        ? schemaNow.tables.find((t) => t.name === tableName) ?? null
+        : null;
+
+      let nextX: number | undefined;
+      let nextY: number | undefined;
+      if (tableDef) {
+        const nodePos = positions[tableDef.name] ?? { x: 120, y: 120 };
+        const anchored = resolveTableAnchor(nodePos, tableDef, columnName, agent, stepOffset);
+        if (draggingTableRef.current === tableDef.name) {
+          nextX = anchored.worldX - 150;
+          nextY = anchored.worldY - 70;
+        } else {
+          nextX = anchored.worldX;
+          nextY = anchored.worldY;
+        }
+      }
+
+      store.updateSlice("agents", (prev) => {
+        const cur = prev.agents[agent];
+        return {
+          ...prev,
+          bounds: computeAgentBounds(positions),
+          agents: {
+            ...prev.agents,
+            [agent]: {
+              ...cur,
+              worldX: nextX ?? cur.worldX,
+              worldY: nextY ?? cur.worldY,
+              targetTable: tableName ?? cur.targetTable,
+              targetColumn: columnName,
+              message: null,
+              isTyping: true,
+              visible: true,
+              mood,
+            },
+          },
+        };
+      });
+    },
+    [getPositions, store]
+  );
+
   const moveAgent = useCallback(
     (
       agent: AgentId,
@@ -265,6 +338,7 @@ export function useAgentSwarm({
               targetColumn: columnName,
               message,
               messageSeq: message !== null ? nextSeq : cur.messageSeq,
+              isTyping: false,
               visible: true,
               mood,
             },
@@ -281,9 +355,18 @@ export function useAgentSwarm({
         let changed = false;
         const nextAgents = { ...prev.agents };
         for (const id of ids) {
-          if (nextAgents[id].message !== null || nextAgents[id].mood !== "idle") {
+          if (
+            nextAgents[id].message !== null ||
+            nextAgents[id].isTyping ||
+            nextAgents[id].mood !== "idle"
+          ) {
             changed = true;
-            nextAgents[id] = { ...nextAgents[id], message: null, mood: "idle" };
+            nextAgents[id] = {
+              ...nextAgents[id],
+              message: null,
+              isTyping: false,
+              mood: "idle",
+            };
           }
         }
         return changed ? { ...prev, agents: nextAgents } : prev;
@@ -296,8 +379,8 @@ export function useAgentSwarm({
     (
       beat1: AgentBeat,
       beat2?: AgentBeat,
-      delayMs = 860,
-      options?: { bypassCooldown?: boolean; allowDuringSwarm?: boolean }
+      delayMs = 880,
+      options?: { bypassCooldown?: boolean; allowDuringSwarm?: boolean; beat3?: AgentBeat }
     ) => {
       if (swarmRunningRef.current && !options?.allowDuringSwarm) return;
       const now = Date.now();
@@ -316,8 +399,16 @@ export function useAgentSwarm({
       playBubblePop(latestAudioRef.current);
 
       const agentsToClear: AgentId[] = [beat1.agent];
+      const typingLeadMs = 350;
+
       if (beat2) {
         agentsToClear.push(beat2.agent);
+        const typeStart2 = Math.max(80, delayMs - typingLeadMs);
+        scheduleTypingTimer(() => {
+          if (swarmRunningRef.current && !options?.allowDuringSwarm) return;
+          setAgentTyping(beat2.agent, beat2.table, beat2.column, beat2.mood, 1);
+        }, typeStart2);
+
         reactiveFollowupTimerRef.current = setTimeout(() => {
           if (swarmRunningRef.current && !options?.allowDuringSwarm) return;
           moveAgent(beat2.agent, beat2.table, beat2.column, beat2.text, beat2.mood, 1);
@@ -326,17 +417,36 @@ export function useAgentSwarm({
         }, delayMs);
       }
 
+      const beat3 = options?.beat3;
+      const totalDuration = beat3 ? delayMs * 2 : beat2 ? delayMs : 0;
+      if (beat3 && beat2) {
+        agentsToClear.push(beat3.agent);
+        const beat3At = delayMs * 2;
+        const typeStart3 = Math.max(delayMs + 80, beat3At - typingLeadMs);
+        scheduleTypingTimer(() => {
+          if (swarmRunningRef.current && !options?.allowDuringSwarm) return;
+          setAgentTyping(beat3.agent, beat3.table, beat3.column, beat3.mood, 2);
+        }, typeStart3);
+        scheduleTypingTimer(() => {
+          if (swarmRunningRef.current && !options?.allowDuringSwarm) return;
+          moveAgent(beat3.agent, beat3.table, beat3.column, beat3.text, beat3.mood, 2);
+          pushLog(beat3.agent, beat3.text, beat3.table);
+          playBubblePop(latestAudioRef.current);
+        }, beat3At);
+      }
+
       if (ambientBubbleTimerRef.current) clearTimeout(ambientBubbleTimerRef.current);
       ambientBubbleTimerRef.current = setTimeout(() => {
         if (!swarmRunningRef.current) {
           clearAgentBubbles(agentsToClear);
         }
-      }, delayMs + 3200);
+      }, totalDuration + 3200);
     },
-    [moveAgent, pushLog, clearAgentBubbles]
+    [moveAgent, setAgentTyping, scheduleTypingTimer, pushLog, clearAgentBubbles]
   );
 
   const clearReactiveTimers = useCallback(() => {
+    clearTypingTimers();
     if (reactiveFollowupTimerRef.current) {
       clearTimeout(reactiveFollowupTimerRef.current);
       reactiveFollowupTimerRef.current = null;
@@ -353,9 +463,10 @@ export function useAgentSwarm({
       clearTimeout(huddleTimerRef.current);
       huddleTimerRef.current = null;
     }
-  }, []);
+  }, [clearTypingTimers]);
 
   const clearSwarmTimers = useCallback(() => {
+    clearTypingTimers();
     if (swarmStepTimerRef.current) {
       clearTimeout(swarmStepTimerRef.current);
       swarmStepTimerRef.current = null;
@@ -372,9 +483,10 @@ export function useAgentSwarm({
       clearTimeout(replayTimerRef.current);
       replayTimerRef.current = null;
     }
-  }, []);
+  }, [clearTypingTimers]);
 
   const clearStressTimers = useCallback(() => {
+    clearTypingTimers();
     if (stressIntervalRef.current) {
       clearInterval(stressIntervalRef.current);
       stressIntervalRef.current = null;
@@ -383,7 +495,7 @@ export function useAgentSwarm({
       clearTimeout(stressFollowupTimerRef.current);
       stressFollowupTimerRef.current = null;
     }
-  }, []);
+  }, [clearTypingTimers]);
 
   const stopStressTest = useCallback(() => {
     clearStressTimers();
@@ -470,6 +582,10 @@ export function useAgentSwarm({
       pushLog("architect", wrapUp.architectLine, lastTable);
 
       if (swarmFollowupTimerRef.current) clearTimeout(swarmFollowupTimerRef.current);
+      scheduleTypingTimer(() => {
+        if (swarmRunningRef.current) return;
+        setAgentTyping(wrapUp.followupAgent, lastTable, null, "celebrating", 1);
+      }, 470);
       swarmFollowupTimerRef.current = setTimeout(() => {
         if (swarmRunningRef.current) return;
         moveAgent(
@@ -502,6 +618,8 @@ export function useAgentSwarm({
       store,
       syncAgentsVisibility,
       moveAgent,
+      setAgentTyping,
+      scheduleTypingTimer,
       pushLog,
       clearAgentBubbles,
     ]
@@ -532,10 +650,9 @@ export function useAgentSwarm({
       const nextIssue = idx + 1 < queue.length ? queue[idx + 1] : null;
       const schemaNow = latestSchemaRef.current;
       const simNow = latestSimRef.current;
-      const speed = swarmSpeedRef.current;
       const totalEtaMs =
-        calculateSwarmEtaSeconds(queue.length, simNow.totalEstimatedRows, 1) * 1000;
-      const perStepMs = Math.max(520, Math.round(totalEtaMs / queue.length / speed));
+        calculateSwarmEtaSeconds(queue.length, simNow.totalEstimatedRows) * 1000;
+      const perStepMs = Math.max(520, Math.round(totalEtaMs / queue.length));
       const dialogue = buildSwarmStepDialogue(
         issue,
         nextIssue,
@@ -614,6 +731,10 @@ export function useAgentSwarm({
           schemaNow.tables[(idx + 1) % Math.max(1, schemaNow.tables.length)]?.name ??
           issue.table;
         if (swarmFollowupTimerRef.current) clearTimeout(swarmFollowupTimerRef.current);
+        scheduleTypingTimer(() => {
+          if (!swarmRunningRef.current || swarmPausedRef.current) return;
+          setAgentTyping("chaos", chaosTable, null, "warning", idx);
+        }, 410);
         swarmFollowupTimerRef.current = setTimeout(() => {
           if (!swarmRunningRef.current || swarmPausedRef.current) return;
           moveAgent("chaos", chaosTable, null, dialogue.chaosLine, "warning", idx);
@@ -621,6 +742,10 @@ export function useAgentSwarm({
 
           if (dialogue.architectChaosReply) {
             const replyText = dialogue.architectChaosReply;
+            scheduleTypingTimer(() => {
+              if (!swarmRunningRef.current || swarmPausedRef.current) return;
+              setAgentTyping("architect", issue.table, issue.columns[0] ?? null, "celebrating", idx + 1);
+            }, 430);
             swarmFollowupTimerRef.current = setTimeout(() => {
               if (!swarmRunningRef.current || swarmPausedRef.current) return;
               moveAgent(
@@ -637,6 +762,16 @@ export function useAgentSwarm({
         }, 760);
       } else if (dialogue.scoutReactLine) {
         if (swarmFollowupTimerRef.current) clearTimeout(swarmFollowupTimerRef.current);
+        scheduleTypingTimer(() => {
+          if (!swarmRunningRef.current || swarmPausedRef.current) return;
+          setAgentTyping(
+            "scout",
+            nextIssue?.table ?? issue.table,
+            nextIssue?.columns[0] ?? null,
+            "scanning",
+            idx + 1
+          );
+        }, 390);
         swarmFollowupTimerRef.current = setTimeout(() => {
           if (!swarmRunningRef.current || swarmPausedRef.current) return;
           moveAgent(
@@ -677,6 +812,8 @@ export function useAgentSwarm({
     store,
     updateActiveNodeActions,
     moveAgent,
+    setAgentTyping,
+    scheduleTypingTimer,
     pushLog,
     onApplyIssueById,
     schedulePhase,
@@ -687,10 +824,9 @@ export function useAgentSwarm({
     swarmCountdownRef.current = setInterval(() => {
       if (!swarmRunningRef.current || swarmPausedRef.current) return;
       store.updateSlice("swarm", (prev) => {
-        const decrement = 0.1 * swarmSpeedRef.current;
         const nextRemaining = Math.max(
           0.1,
-          Math.round((prev.swarmState.remainingSec - decrement) * 10) / 10
+          Math.round((prev.swarmState.remainingSec - 0.1) * 10) / 10
         );
         return {
           ...prev,
@@ -719,8 +855,7 @@ export function useAgentSwarm({
     if (unfixed.length === 0) return;
 
     clearSwarmTimers();
-    const speed = swarmSpeedRef.current;
-    const etaSec = calculateSwarmEtaSeconds(unfixed.length, simNow.totalEstimatedRows, speed);
+    const etaSec = calculateSwarmEtaSeconds(unfixed.length, simNow.totalEstimatedRows);
 
     swarmQueueRef.current = unfixed;
     swarmIndexRef.current = 0;
@@ -743,7 +878,6 @@ export function useAgentSwarm({
         currentLabel: `${unfixed[0].table}.${unfixed[0].columns[0] ?? "pk"}`,
         estimatedTotalSec: etaSec,
         remainingSec: etaSec,
-        speed,
         baselineLatencyMs: simNow.totalLatencyMs,
         baselineHealthScore: simNow.healthScore,
       },
@@ -795,30 +929,6 @@ export function useAgentSwarm({
       runNextSwarmPhaseRef.current();
     }
   }, [store]);
-
-  const toggleSwarmSpeed = useCallback(() => {
-    const nextSpeed: 1 | 2 = swarmSpeedRef.current === 1 ? 2 : 1;
-    swarmSpeedRef.current = nextSpeed;
-    store.updateSlice("swarm", (prev) => ({
-      ...prev,
-      swarmState: {
-        ...prev.swarmState,
-        speed: nextSpeed,
-        remainingSec:
-          nextSpeed === 2
-            ? Math.max(0.2, Math.round((prev.swarmState.remainingSec / 2) * 10) / 10)
-            : Math.round(prev.swarmState.remainingSec * 2 * 10) / 10,
-      },
-    }));
-  }, [store]);
-
-  const finishSwarmInstant = useCallback(() => {
-    if (!swarmRunningRef.current) {
-      onApplyAllInstant();
-      return;
-    }
-    finishSwarmRun(true);
-  }, [finishSwarmRun, onApplyAllInstant]);
 
   const cancelSwarm = useCallback(() => {
     clearSwarmTimers();
@@ -982,6 +1092,16 @@ export function useAgentSwarm({
         if (exchange.followup) {
           const fu = exchange.followup;
           if (stressFollowupTimerRef.current) clearTimeout(stressFollowupTimerRef.current);
+          scheduleTypingTimer(() => {
+            if (!store.getSlice("stress").active || swarmRunningRef.current) return;
+            setAgentTyping(
+              fu.speaker,
+              exchange.table,
+              exchange.column,
+              hasCriticalNow ? "scanning" : "celebrating",
+              tick + 1
+            );
+          }, 530);
           stressFollowupTimerRef.current = setTimeout(() => {
             if (!store.getSlice("stress").active || swarmRunningRef.current) return;
             moveAgent(
@@ -1008,6 +1128,8 @@ export function useAgentSwarm({
     stopStressTest,
     updateActiveNodeActions,
     moveAgent,
+    setAgentTyping,
+    scheduleTypingTimer,
     pushLog,
   ]);
 
@@ -1104,19 +1226,43 @@ export function useAgentSwarm({
   const reactToQueryPlan = useCallback(
     (result: QuerySimulationResult) => {
       if (swarmRunningRef.current) return;
-      const beat = buildQueryPlanReaction(result, usedDialogueIdsRef.current);
-      speakStaggered(beat, undefined, 0, { bypassCooldown: true });
+      const reaction = buildQueryPlanReaction(result, usedDialogueIdsRef.current);
+      speakStaggered(reaction.beat1, reaction.beat2, 880, { bypassCooldown: true });
     },
     [speakStaggered]
   );
 
-  // Ambient idle patrol loop
+  const reactToLockAuditorOpen = useCallback(() => {
+    if (swarmRunningRef.current) return;
+    const reaction = buildLockAuditorReaction(
+      latestSchemaRef.current,
+      usedDialogueIdsRef.current
+    );
+    speakStaggered(reaction.beat1, reaction.beat2, 920, { bypassCooldown: true });
+  }, [speakStaggered]);
+
+  // Ambient idle patrol loop: alternates solo observation & 2-agent mini-dialogues
   useEffect(() => {
     const interval = setInterval(() => {
       if (swarmRunningRef.current) return;
       if (!store.getSlice("comms").agentsEnabled) return;
       if (store.getSlice("swarm").swarmState.status !== "idle") return;
       if (store.getSlice("stress").active) return;
+
+      ambientTickCountRef.current += 1;
+      const runMiniDialogue = ambientTickCountRef.current % 2 === 0;
+
+      if (runMiniDialogue) {
+        const pair = buildIdleMiniDialogue(
+          latestSchemaRef.current,
+          latestSimRef.current,
+          usedDialogueIdsRef.current
+        );
+        if (pair) {
+          speakStaggered(pair.beat1, pair.beat2, 960, { bypassCooldown: true });
+          return;
+        }
+      }
 
       const obs = pickAmbientObservation(
         latestSchemaRef.current,
@@ -1147,7 +1293,7 @@ export function useAgentSwarm({
     return () => {
       clearInterval(interval);
     };
-  }, [store, moveAgent, pushLog, clearAgentBubbles]);
+  }, [store, moveAgent, pushLog, clearAgentBubbles, speakStaggered]);
 
   const handleNodeDragStart = useCallback(
     (tableName: string) => {
@@ -1252,7 +1398,8 @@ export function useAgentSwarm({
     (
       nextSchema: SchemaModel,
       nextPositions: Record<string, { x: number; y: number }>,
-      sourceLabel?: string
+      sourceLabel?: string,
+      options?: { isFileUpload?: boolean }
     ) => {
       clearSwarmTimers();
       clearStressTimers();
@@ -1279,8 +1426,21 @@ export function useAgentSwarm({
       }));
       syncAgentsVisibility();
 
-      // Trigger 2-beat First-Impression Huddle after React commits new simulation
+      // Trigger 3-beat file drop huddle OR 2-beat preset/schema huddle
       huddleTimerRef.current = setTimeout(() => {
+        if (options?.isFileUpload && sourceLabel) {
+          const fileHuddle = buildFileDropHuddle(
+            sourceLabel,
+            latestSchemaRef.current,
+            latestSimRef.current,
+            usedDialogueIdsRef.current
+          );
+          speakStaggered(fileHuddle.beat1, fileHuddle.beat2, 920, {
+            bypassCooldown: true,
+            beat3: fileHuddle.beat3,
+          });
+          return;
+        }
         const huddle = buildSchemaLoadHuddle(
           latestSchemaRef.current,
           latestSimRef.current,
@@ -1308,12 +1468,7 @@ export function useAgentSwarm({
   );
 
   const projectedSwarmEtaSec = useMemo(
-    () =>
-      calculateSwarmEtaSeconds(
-        unfixedCount,
-        simulation.totalEstimatedRows,
-        1
-      ),
+    () => calculateSwarmEtaSeconds(unfixedCount, simulation.totalEstimatedRows),
     [unfixedCount, simulation.totalEstimatedRows]
   );
 
@@ -1341,8 +1496,6 @@ export function useAgentSwarm({
     handleUserCanvasChat,
     startSwarmFix,
     togglePauseSwarm,
-    toggleSwarmSpeed,
-    finishSwarmInstant,
     cancelSwarm,
     dismissSwarmSummary,
     revertAndReplaySwarm,
@@ -1354,5 +1507,6 @@ export function useAgentSwarm({
     reactToManualFix,
     reactToReset,
     reactToQueryPlan,
+    reactToLockAuditorOpen,
   };
 }
