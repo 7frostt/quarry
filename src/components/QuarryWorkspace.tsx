@@ -37,7 +37,10 @@ import {
 } from "@/lib/querySimulator";
 import { decodeShareHash, encodeShareHash } from "@/lib/shareUrl";
 import { generatePrAuditMarkdown } from "@/lib/prMarkdown";
-import type { CloudWorkspaceRecord } from "@/lib/supabase/types";
+import type {
+  CloudWorkspaceRecord,
+  PublicWorkspaceSnapshot,
+} from "@/lib/supabase/types";
 import type {
   BottleneckIssue,
   IndexDef,
@@ -83,7 +86,7 @@ const PRESET_TABLE_COUNTS: Record<string, number> = Object.fromEntries(
 interface QuarryWorkspaceProps {
   initialPresetId?: string;
   initialBaseScale?: number;
-  initialCloudWorkspace?: CloudWorkspaceRecord;
+  initialCloudWorkspace?: PublicWorkspaceSnapshot;
   authError?: string | null;
 }
 
@@ -136,7 +139,11 @@ export function QuarryWorkspace({
   const [isCustomSchema, setIsCustomSchema] = useState<boolean>(initialBootstrap.isCustom);
   const [schema, setSchema] = useState<SchemaModel>(initialBootstrap.schema);
   const [activeCloudWorkspace, setActiveCloudWorkspace] =
-    useState<CloudWorkspaceRecord | null>(initialCloudWorkspace ?? null);
+    useState<CloudWorkspaceRecord | null>(null);
+  const [sharedShortId, setSharedShortId] = useState<string | null>(
+    initialCloudWorkspace?.short_id ?? null
+  );
+  const effectiveCloudShortId = activeCloudWorkspace?.short_id ?? sharedShortId;
 
   const [baseRowScale, setBaseRowScale] = useState<number>(initialBootstrap.baseScale);
   const [workload, setWorkload] = useState<WorkloadProfile>(initialBootstrap.workload);
@@ -340,6 +347,7 @@ export function QuarryWorkspace({
       setActivePresetId(preset.id);
       setIsCustomSchema(false);
       setActiveCloudWorkspace(null);
+      setSharedShortId(null);
       setSchema(parsed.schema);
       setAppliedFixIds(new Set());
       setCustomIndexes([]);
@@ -375,6 +383,7 @@ export function QuarryWorkspace({
     ) => {
       setIsCustomSchema(true);
       setActiveCloudWorkspace(null);
+      setSharedShortId(null);
       setSchema(nextSchema);
       setAppliedFixIds(new Set());
       setCustomIndexes([]);
@@ -423,6 +432,7 @@ export function QuarryWorkspace({
 
       setIsCustomSchema(true);
       setActiveCloudWorkspace(record);
+      setSharedShortId(null);
       setSchema(parsed.schema);
       setBaseRowScale(record.base_scale || 1_000_000);
       setWorkload(record.workload || "balanced");
@@ -812,8 +822,8 @@ export function QuarryWorkspace({
   ]);
 
   const handleShareCloud = useCallback(async () => {
-    if (!activeCloudWorkspace || typeof window === "undefined") return;
-    const url = `${window.location.origin}/s/${activeCloudWorkspace.short_id}`;
+    if (!effectiveCloudShortId || typeof window === "undefined") return;
+    const url = `${window.location.origin}/s/${effectiveCloudShortId}`;
     try {
       await navigator.clipboard.writeText(url);
     } catch {
@@ -821,8 +831,8 @@ export function QuarryWorkspace({
     }
     setShareCopied(true);
     setTimeout(() => setShareCopied(false), 1800);
-    showToast(`Copied cloud short link /s/${activeCloudWorkspace.short_id}`);
-  }, [activeCloudWorkspace, showToast]);
+    showToast(`Copied cloud short link /s/${effectiveCloudShortId}`);
+  }, [effectiveCloudShortId, showToast]);
 
   const handleCopyPrMarkdown = useCallback(async () => {
     const md = generatePrAuditMarkdown(schema, simulation);
@@ -1000,7 +1010,7 @@ export function QuarryWorkspace({
           onExportPng={handleExportPng}
           onShareStateless={handleShareStateless}
           onShareCloud={handleShareCloud}
-          activeCloudShortId={activeCloudWorkspace?.short_id ?? null}
+          activeCloudShortId={effectiveCloudShortId}
           shareCopied={shareCopied}
           appliedCount={simulation.appliedCount}
           healthScore={simulation.healthScore}
@@ -1190,7 +1200,7 @@ export function QuarryWorkspace({
           onResetFixes={handleRevertAll}
           onOpenGitHubImport={() => setEditorState({ open: true, tab: "github" })}
           onOpenLockAuditor={() => setEditorState({ open: true, tab: "auditor" })}
-          onCopyShareLink={activeCloudWorkspace ? handleShareCloud : handleShareStateless}
+          onCopyShareLink={effectiveCloudShortId ? handleShareCloud : handleShareStateless}
           onCopyPrMarkdown={handleCopyPrMarkdown}
           onToggleStressTest={swarm.toggleStressTest}
           onToggleAgents={swarm.toggleAgentsEnabled}
@@ -1233,6 +1243,7 @@ export function QuarryWorkspace({
             }}
             onSavedWorkspace={(record) => {
               setActiveCloudWorkspace(record);
+              setSharedShortId(null);
               showToast(`Saved "${record.name}" (/s/${record.short_id})`);
             }}
             onLoadWorkspace={handleLoadCloudWorkspace}

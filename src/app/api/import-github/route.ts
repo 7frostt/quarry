@@ -55,16 +55,164 @@ function githubHeaders(): Record<string, string> {
   return headers;
 }
 
-async function fetchRawFile(rawUrl: string) {
-  const res = await fetch(rawUrl, {
-    headers: { "User-Agent": "Quarry-Schema-Importer" },
-    cache: "no-store",
+const MAX_FILE_BYTES = 2 * 1024 * 1024; // 2 MB
+const ALLOWED_GITHUB_HOSTS = new Set(["api.github.com", "raw.githubusercontent.com"]);
+const SAFE_GITHUB_SEGMENT_RE = /^[a-zA-Z0-9._-]+$/;
+const SAFE_BRANCH_RE = /^[a-zA-Z0-9._/-]+$/;
+const FETCH_TIMEOUT_MS = 10_000;
+
+function isValidSegment(segment: string): boolean {
+  return (
+    Boolean(segment) &&
+    segment !== "." &&
+    segment !== ".." &&
+    SAFE_GITHUB_SEGMENT_RE.test(segment)
+  );
+}
+
+function isSafeBranch(branch: string): boolean {
+  if (
+    !branch ||
+    branch.startsWith("/") ||
+    branch.endsWith("/") ||
+    branch.includes("\\") ||
+    branch.includes("..") ||
+    !SAFE_BRANCH_RE.test(branch)
+  ) {
+    return false;
+  }
+  return branch.split("/").every((seg) => Boolean(seg) && seg !== "." && seg !== "..");
+}
+
+function isSafeRepoPath(filePath: string): boolean {
+  if (
+    !filePath ||
+    filePath.startsWith("/") ||
+    filePath.includes("\\") ||
+    filePath.includes("?") ||
+    filePath.includes("#") ||
+    /[\u0000-\u001F\u007F]/.test(filePath) ||
+    /%2e/i.test(filePath) ||
+    /%2f/i.test(filePath) ||
+    /%5c/i.test(filePath)
+  ) {
+    return false;
+  }
+  const parts = filePath.split("/");
+  return parts.every((seg) => Boolean(seg) && seg !== "." && seg !== "..");
+}
+
+function assertAllowedGitHubUrl(rawUrl: string): URL {
+  const parsed = new URL(rawUrl);
+  if (
+    parsed.protocol !== "https:" ||
+    !ALLOWED_GITHUB_HOSTS.has(parsed.hostname) ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.port !== ""
+  ) {
+    throw new Error("Disallowed upstream host.");
+  }
+  return parsed;
+}
+
+async function safeGitHubFetch(
+  rawUrl: string,
+  headers: Record<string, string>
+): Promise<Response> {
+  let currentUrl = assertAllowedGitHubUrl(rawUrl).toString();
+  const maxRedirects = 2;
+
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
+    let res: Response;
+    try {
+      res = await fetch(currentUrl, {
+        headers,
+        cache: "no-store",
+        redirect: "manual",
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (
+      res.status === 301 ||
+      res.status === 302 ||
+      res.status === 303 ||
+      res.status === 307 ||
+      res.status === 308
+    ) {
+      const location = res.headers.get("location");
+      if (!location || hop === maxRedirects) {
+        throw new Error("Too many or invalid redirects.");
+      }
+      const nextUrl = new URL(location, currentUrl);
+      currentUrl = assertAllowedGitHubUrl(nextUrl.toString()).toString();
+      continue;
+    }
+
+    return res;
+  }
+
+  throw new Error("Redirect limit exceeded.");
+}
+
+async function fetchRawFile(rawUrl: string): Promise<
+  | { ok: true; content: string }
+  | { ok: false; status: number; tooLarge?: boolean }
+> {
+  const res = await safeGitHubFetch(rawUrl, {
+    "User-Agent": "Quarry-Schema-Importer",
   });
   if (!res.ok) {
-    return { ok: false as const, status: res.status };
+    return { ok: false, status: res.status };
   }
-  const content = await res.text();
-  return { ok: true as const, content };
+
+  const contentLengthHeader = res.headers.get("content-length");
+  if (contentLengthHeader) {
+    const declared = Number(contentLengthHeader);
+    if (Number.isFinite(declared) && declared > MAX_FILE_BYTES) {
+      return { ok: false, status: 413, tooLarge: true };
+    }
+  }
+
+  if (!res.body) {
+    const content = await res.text();
+    if (Buffer.byteLength(content, "utf8") > MAX_FILE_BYTES) {
+      return { ok: false, status: 413, tooLarge: true };
+    }
+    return { ok: true, content };
+  }
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_FILE_BYTES) {
+        await reader.cancel();
+        return { ok: false, status: 413, tooLarge: true };
+      }
+      chunks.push(value);
+    }
+  }
+
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  const content = new TextDecoder("utf-8").decode(merged);
+  return { ok: true, content };
 }
 
 export async function POST(request: Request) {
@@ -81,20 +229,73 @@ export async function POST(request: Request) {
 
     // 1. Direct raw.githubusercontent.com URL
     if (/^https:\/\/raw\.githubusercontent\.com\//i.test(rawInput)) {
-      const fetched = await fetchRawFile(rawInput);
+      let parsedRaw: URL;
+      try {
+        parsedRaw = new URL(rawInput);
+      } catch {
+        return NextResponse.json(
+          { error: "Invalid raw GitHub URL." },
+          { status: 400 }
+        );
+      }
+
+      if (
+        parsedRaw.protocol !== "https:" ||
+        parsedRaw.hostname !== "raw.githubusercontent.com" ||
+        parsedRaw.username !== "" ||
+        parsedRaw.password !== "" ||
+        parsedRaw.port !== ""
+      ) {
+        return NextResponse.json(
+          { error: "Only HTTPS raw.githubusercontent.com URLs are allowed." },
+          { status: 400 }
+        );
+      }
+
+      const rawSegments = parsedRaw.pathname.split("/").filter(Boolean);
+      if (rawSegments.length < 4) {
+        return NextResponse.json(
+          { error: "Raw URL must include /owner/repo/branch/file." },
+          { status: 400 }
+        );
+      }
+      const [owner, repo, branch, ...pathParts] = rawSegments;
+      const decodedPath = pathParts.map((p) => {
+        try {
+          return decodeURIComponent(p);
+        } catch {
+          return "";
+        }
+      }).join("/");
+
+      if (!isValidSegment(owner) || !isValidSegment(repo) || !isSafeBranch(branch) || !isSafeRepoPath(decodedPath)) {
+        return NextResponse.json(
+          { error: "Invalid repository owner, branch, or file path." },
+          { status: 400 }
+        );
+      }
+
+      const canonicalRawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${branch.split("/").map(encodeURIComponent).join("/")}/${decodedPath.split("/").map(encodeURIComponent).join("/")}`;
+      const fetched = await fetchRawFile(canonicalRawUrl);
       if (!fetched.ok) {
+        if (fetched.tooLarge) {
+          return NextResponse.json(
+            { error: "Schema file exceeds the 2 MB limit." },
+            { status: 413 }
+          );
+        }
         return NextResponse.json(
           { error: `Could not fetch raw file (HTTP ${fetched.status}).` },
           { status: fetched.status === 404 ? 404 : 502 }
         );
       }
-      const filename = rawInput.split("/").pop() ?? "schema.sql";
+      const filename = decodedPath.split("/").pop() ?? "schema.sql";
       return NextResponse.json({
         mode: "file",
         content: fetched.content,
         filename,
         dialect: detectDialectFromFilename(filename, fetched.content),
-        repoLabel: filename,
+        repoLabel: `${owner}/${repo}`,
       });
     }
 
@@ -104,9 +305,21 @@ export async function POST(request: Request) {
     );
     if (blobMatch) {
       const [, owner, repo, branch, filePath] = blobMatch;
-      const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${filePath}`;
+      if (!isValidSegment(owner) || !isValidSegment(repo) || !isSafeBranch(branch) || !isSafeRepoPath(filePath)) {
+        return NextResponse.json(
+          { error: "Invalid GitHub owner, repository, branch, or file path." },
+          { status: 400 }
+        );
+      }
+      const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${branch.split("/").map(encodeURIComponent).join("/")}/${filePath.split("/").map(encodeURIComponent).join("/")}`;
       const fetched = await fetchRawFile(rawUrl);
       if (!fetched.ok) {
+        if (fetched.tooLarge) {
+          return NextResponse.json(
+            { error: "Schema file exceeds the 2 MB limit." },
+            { status: 413 }
+          );
+        }
         return NextResponse.json(
           {
             error:
@@ -142,12 +355,18 @@ export async function POST(request: Request) {
     }
 
     const [, owner, repo] = repoMatch;
+    if (!isValidSegment(owner) || !isValidSegment(repo)) {
+      return NextResponse.json(
+        { error: "Invalid GitHub owner or repository name." },
+        { status: 400 }
+      );
+    }
     const headers = githubHeaders();
 
-    const repoRes = await fetch(`https://api.github.com/repos/${owner}/${repo}`, {
-      headers,
-      cache: "no-store",
-    });
+    const repoRes = await safeGitHubFetch(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
+      headers
+    );
 
     if (repoRes.status === 403 || repoRes.status === 429) {
       return NextResponse.json(
@@ -169,12 +388,30 @@ export async function POST(request: Request) {
 
     const repoData = (await repoRes.json()) as { default_branch?: string };
     const defaultBranch = repoData.default_branch || "main";
+    if (!isSafeBranch(defaultBranch)) {
+      return NextResponse.json(
+        { error: "Repository default branch contains unsupported characters." },
+        { status: 400 }
+      );
+    }
 
     // If caller picked a specific file from a previous multi-file response
     if (body.filePath) {
-      const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${defaultBranch}/${body.filePath}`;
+      if (!isSafeRepoPath(body.filePath)) {
+        return NextResponse.json(
+          { error: "Invalid schema file path." },
+          { status: 400 }
+        );
+      }
+      const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${defaultBranch.split("/").map(encodeURIComponent).join("/")}/${body.filePath.split("/").map(encodeURIComponent).join("/")}`;
       const fetched = await fetchRawFile(rawUrl);
       if (!fetched.ok) {
+        if (fetched.tooLarge) {
+          return NextResponse.json(
+            { error: "Schema file exceeds the 2 MB limit." },
+            { status: 413 }
+          );
+        }
         return NextResponse.json(
           { error: `Could not fetch "${body.filePath}" (HTTP ${fetched.status}).` },
           { status: 404 }
@@ -190,9 +427,9 @@ export async function POST(request: Request) {
       });
     }
 
-    const treeRes = await fetch(
-      `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(defaultBranch)}?recursive=1`,
-      { headers, cache: "no-store" }
+    const treeRes = await safeGitHubFetch(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(defaultBranch)}?recursive=1`,
+      headers
     );
 
     if (treeRes.status === 403 || treeRes.status === 429) {
@@ -210,7 +447,13 @@ export async function POST(request: Request) {
 
     const treeData = (await treeRes.json()) as { tree?: GitHubTreeEntry[] };
     const candidates = (treeData.tree ?? [])
-      .filter((entry) => entry.type === "blob" && isLikelySchemaFile(entry.path))
+      .filter(
+        (entry) =>
+          entry.type === "blob" &&
+          isSafeRepoPath(entry.path) &&
+          isLikelySchemaFile(entry.path) &&
+          (entry.size === undefined || entry.size <= MAX_FILE_BYTES)
+      )
       .sort((a, b) => scoreCandidateFile(b.path) - scoreCandidateFile(a.path))
       .slice(0, 12);
 
@@ -225,9 +468,15 @@ export async function POST(request: Request) {
 
     if (candidates.length === 1) {
       const onlyPath = candidates[0].path;
-      const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${defaultBranch}/${onlyPath}`;
+      const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${defaultBranch.split("/").map(encodeURIComponent).join("/")}/${onlyPath.split("/").map(encodeURIComponent).join("/")}`;
       const fetched = await fetchRawFile(rawUrl);
       if (!fetched.ok) {
+        if (fetched.tooLarge) {
+          return NextResponse.json(
+            { error: "Schema file exceeds the 2 MB limit." },
+            { status: 413 }
+          );
+        }
         return NextResponse.json(
           { error: `Found "${onlyPath}" but failed to download raw content.` },
           { status: 502 }
