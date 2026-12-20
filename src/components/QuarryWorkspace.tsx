@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { ReactFlowProvider } from "@xyflow/react";
 import { toPng } from "html-to-image";
+import { Upload } from "lucide-react";
 
 import { Skeleton } from "@/components/ui/Skeleton";
 import { TopBar } from "@/components/TopBar";
@@ -25,6 +26,7 @@ import { useSupabaseAuth } from "@/hooks/useSupabaseAuth";
 import { useAgentSwarm } from "@/hooks/useAgentSwarm";
 import { PRESET_SCHEMAS } from "@/lib/presets";
 import { parseSchema } from "@/lib/parser";
+import { importLocalSchemaFile } from "@/lib/localFileImport";
 import { runSimulation } from "@/lib/costEngine";
 import { computeDagreLayout } from "@/lib/layout";
 import {
@@ -175,6 +177,7 @@ export function QuarryWorkspace({
   const [isCloudModalOpen, setIsCloudModalOpen] = useState<boolean>(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState<boolean>(false);
   const [isSwitchingPreset, setIsSwitchingPreset] = useState<boolean>(false);
+  const [isCanvasFileDragging, setIsCanvasFileDragging] = useState<boolean>(false);
   const [shareCopied, setShareCopied] = useState<boolean>(false);
   const [audioEnabled, setAudioEnabled] = useState<boolean>(false);
   const [toast, setToast] = useState<{ message: string; canUndo?: boolean } | null>(null);
@@ -182,6 +185,8 @@ export function QuarryWorkspace({
   const switchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const localFileInputRef = useRef<HTMLInputElement | null>(null);
+  const canvasDragDepthRef = useRef<number>(0);
   const swarmResetRef = useRef<
     ((nextSchema: SchemaModel, nextPositions: Record<string, { x: number; y: number }>) => void) | null
   >(null);
@@ -778,9 +783,84 @@ export function QuarryWorkspace({
   const handleOpenExportSql = useCallback(() => setIsExportOpen(true), []);
   const handleOpenAutoLayout = useCallback(() => handleAutoLayout(), [handleAutoLayout]);
 
+  const handleTriggerLocalFileUpload = useCallback(() => {
+    localFileInputRef.current?.click();
+  }, []);
+
+  const handleLocalFileSelected = useCallback(
+    async (file: File) => {
+      const result = await importLocalSchemaFile(file);
+      if (!result.ok) {
+        showToast(result.error);
+        return;
+      }
+
+      handleApplyCustomSchema(result.schema);
+      if (switchTimerRef.current) clearTimeout(switchTimerRef.current);
+      setIsSwitchingPreset(true);
+      switchTimerRef.current = setTimeout(() => {
+        setIsSwitchingPreset(false);
+      }, 240);
+      showToast(
+        `Loaded ${result.filename} · ${result.schema.tables.length} tables detected`
+      );
+    },
+    [handleApplyCustomSchema, showToast]
+  );
+
+  const handleCanvasDragEnter = useCallback((e: React.DragEvent<HTMLElement>) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    canvasDragDepthRef.current += 1;
+    setIsCanvasFileDragging(true);
+  }, []);
+
+  const handleCanvasDragOver = useCallback((e: React.DragEvent<HTMLElement>) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  }, []);
+
+  const handleCanvasDragLeave = useCallback((e: React.DragEvent<HTMLElement>) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    canvasDragDepthRef.current = Math.max(0, canvasDragDepthRef.current - 1);
+    if (canvasDragDepthRef.current === 0) {
+      setIsCanvasFileDragging(false);
+    }
+  }, []);
+
+  const handleCanvasDrop = useCallback(
+    (e: React.DragEvent<HTMLElement>) => {
+      if (!e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      canvasDragDepthRef.current = 0;
+      setIsCanvasFileDragging(false);
+      const file = e.dataTransfer.files?.[0];
+      if (file) {
+        void handleLocalFileSelected(file);
+      }
+    },
+    [handleLocalFileSelected]
+  );
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="fixed inset-0 w-screen h-dvh max-w-full max-h-dvh overflow-hidden flex flex-col bg-[#050505] text-[#FAFAFA]">
+        <input
+          ref={localFileInputRef}
+          type="file"
+          accept=".sql,.prisma,.ts,.txt"
+          aria-label="Upload local schema file"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) {
+              void handleLocalFileSelected(file);
+            }
+          }}
+        />
         <TopBar
           presets={PRESET_SCHEMAS}
           activePresetId={activePresetId}
@@ -790,6 +870,7 @@ export function QuarryWorkspace({
           presetTableCounts={PRESET_TABLE_COUNTS}
           onSelectPreset={handleSelectPreset}
           onOpenEditor={handleOpenEditor}
+          onTriggerLocalFileUpload={handleTriggerLocalFileUpload}
           onOpenGitHubImport={handleOpenGitHubImport}
           onOpenCloudWorkspaces={handleOpenCloudModal}
           onSaveSnapshot={handleOpenCloudModal}
@@ -810,6 +891,10 @@ export function QuarryWorkspace({
         <main className="flex flex-1 min-h-0 min-w-0 w-full relative overflow-hidden">
           <section
             aria-label="Database schema diagram"
+            onDragEnter={handleCanvasDragEnter}
+            onDragOver={handleCanvasDragOver}
+            onDragLeave={handleCanvasDragLeave}
+            onDrop={handleCanvasDrop}
             className="relative flex-1 min-w-0 min-h-0 h-full overflow-hidden"
           >
             <ReactFlowProvider>
@@ -854,7 +939,6 @@ export function QuarryWorkspace({
               swarmStore={swarm.store}
               onTogglePause={swarm.togglePauseSwarm}
               onToggleSpeed={swarm.toggleSwarmSpeed}
-              onInstant={swarm.finishSwarmInstant}
               onCancel={swarm.cancelSwarm}
               onDismissSummary={swarm.dismissSwarmSummary}
               onRevertAndReplay={swarm.revertAndReplaySwarm}
@@ -931,6 +1015,20 @@ export function QuarryWorkspace({
                   <Skeleton className="h-36 rounded-lg" />
                   <Skeleton className="h-6 rounded hidden sm:block" />
                   <Skeleton className="h-44 rounded-lg" />
+                </div>
+              </div>
+            )}
+
+            {isCanvasFileDragging && (
+              <div className="pointer-events-none absolute inset-4 z-40 rounded-2xl bg-[#050507]/90 border-2 border-dashed border-[#34D399]/75 flex flex-col items-center justify-center gap-2.5 text-center shadow-[0_24px_64px_rgba(0,0,0,0.85)]">
+                <div className="w-12 h-12 rounded-xl bg-[#10B981]/15 border border-[#10B981]/40 flex items-center justify-center">
+                  <Upload className="w-6 h-6 text-[#34D399]" aria-hidden="true" />
+                </div>
+                <div className="text-base font-semibold text-[#FAFAFA]">
+                  Drop to analyze schema in Quarry
+                </div>
+                <div className="font-mono text-[11px] text-[#A1A1AA]">
+                  Auto-detects PostgreSQL .sql, Prisma .prisma, and Drizzle .ts (max 2 MB)
                 </div>
               </div>
             )}

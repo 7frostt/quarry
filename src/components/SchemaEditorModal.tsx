@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   AlertCircle,
@@ -11,10 +11,12 @@ import {
   GitBranch,
   Loader2,
   ShieldAlert,
+  Upload,
   Wrench,
   X,
 } from "lucide-react";
 import { auditMigrationLocks } from "@/lib/lockAuditor";
+import { importLocalSchemaFile } from "@/lib/localFileImport";
 import { parseSchema } from "@/lib/parser";
 import {
   DANGEROUS_MIGRATION_PRESETS,
@@ -46,6 +48,13 @@ export function SchemaEditorModal({
   const [source, setSource] = useState(initialSource);
   const [dialectMode, setDialectMode] = useState<SchemaDialect | "auto">("auto");
   const [customSchemaTitle, setCustomSchemaTitle] = useState<string | undefined>(undefined);
+  const [localFileStatus, setLocalFileStatus] = useState<{
+    kind: "ok" | "error";
+    text: string;
+  } | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
 
   // GitHub Importer state
   const [githubUrl, setGithubUrl] = useState(GITHUB_SAMPLE_REPOS[0].url);
@@ -73,6 +82,62 @@ export function SchemaEditorModal({
   const lockAudit = useMemo(() => {
     return auditMigrationLocks(migrationSql, baseRowScale);
   }, [migrationSql, baseRowScale]);
+
+  const handleLocalFile = useCallback(async (file: File) => {
+    setLocalFileStatus(null);
+    const result = await importLocalSchemaFile(file);
+    if (result.rawText) {
+      setSource(result.rawText);
+    }
+    if (result.dialect) {
+      setDialectMode(result.dialect);
+    }
+    setActiveTab("editor");
+
+    if (!result.ok) {
+      setLocalFileStatus({ kind: "error", text: result.error });
+      return;
+    }
+
+    setCustomSchemaTitle(result.schema.name);
+    setLocalFileStatus({
+      kind: "ok",
+      text: `Loaded ${result.filename} · ${result.schema.tables.length} tables detected`,
+    });
+  }, []);
+
+  const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDraggingFile(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDraggingFile(false);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDraggingFile(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      void handleLocalFile(file);
+    }
+  };
 
   const canApply = Boolean(parsed.schema && parsed.errors.length === 0);
 
@@ -161,7 +226,24 @@ export function SchemaEditorModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[820px] max-h-[88vh] bg-[#0B0B0E]/95 backdrop-blur-xl border border-white/[0.09] rounded-xl shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_24px_64px_rgba(0,0,0,0.88)] flex flex-col overflow-hidden">
+      <div
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className="relative w-full max-w-[820px] max-h-[88vh] bg-[#0B0B0E]/95 backdrop-blur-xl border border-white/[0.09] rounded-xl shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_24px_64px_rgba(0,0,0,0.88)] flex flex-col overflow-hidden"
+      >
+        {isDraggingFile && (
+          <div className="pointer-events-none absolute inset-3 z-40 rounded-xl bg-[#050507]/92 border-2 border-dashed border-[#34D399]/70 flex flex-col items-center justify-center gap-2 text-center">
+            <Upload className="w-7 h-7 text-[#34D399]" aria-hidden="true" />
+            <div className="text-sm font-semibold text-[#FAFAFA]">
+              Drop schema file to import
+            </div>
+            <div className="font-mono text-[11px] text-[#A1A1AA]">
+              Supports .sql, .prisma, and Drizzle .ts (max 2 MB)
+            </div>
+          </div>
+        )}
         {/* Header with 3-Tab Switcher */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-white/[0.08] bg-white/[0.02]">
           <div className="flex items-center gap-3">
@@ -256,17 +338,39 @@ export function SchemaEditorModal({
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".sql,.prisma,.ts,.txt"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (file) {
+                      void handleLocalFile(file);
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="h-7 px-2.5 rounded-md bg-white hover:bg-zinc-200 text-[#050505] text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Upload className="w-3 h-3" aria-hidden="true" />
+                  <span>Upload .sql / .prisma / .ts</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
                     setSource(PRISMA_EXAMPLE_SCHEMA);
                     setDialectMode("prisma");
                     setCustomSchemaTitle("Custom Prisma Schema");
+                    setLocalFileStatus(null);
                   }}
                   className="h-7 px-2.5 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-medium text-[#D4D4D8] transition-colors"
                 >
-                  Load Prisma Example
+                  Prisma Example
                 </button>
                 <button
                   type="button"
@@ -274,15 +378,37 @@ export function SchemaEditorModal({
                     setSource(DRIZZLE_EXAMPLE_SCHEMA);
                     setDialectMode("drizzle");
                     setCustomSchemaTitle("Drizzle ORM SaaS");
+                    setLocalFileStatus(null);
                   }}
                   className="h-7 px-2.5 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-medium text-[#D4D4D8] transition-colors"
                 >
-                  Load Drizzle Example
+                  Drizzle Example
                 </button>
               </div>
             </div>
 
             <div className="flex-1 min-h-[280px] flex flex-col p-4 gap-3 overflow-hidden">
+              {localFileStatus && (
+                <div
+                  role={localFileStatus.kind === "error" ? "alert" : "status"}
+                  className={cn(
+                    "rounded-lg border px-3 py-1.5 text-xs font-mono flex items-center justify-between gap-2",
+                    localFileStatus.kind === "ok"
+                      ? "bg-[#071A14] border-[#10B981]/40 text-[#34D399]"
+                      : "bg-[#190B10] border-[#F43F5E]/40 text-[#FB7185]"
+                  )}
+                >
+                  <span className="truncate">{localFileStatus.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setLocalFileStatus(null)}
+                    aria-label="Dismiss file status"
+                    className="opacity-70 hover:opacity-100 shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
               <div className="flex items-center justify-between text-xs">
                 <span className="text-[#71717A]">
                   Paste PostgreSQL DDL, Prisma models, or Drizzle <code className="font-mono text-[#D4D4D8]">pgTable()</code> definitions.

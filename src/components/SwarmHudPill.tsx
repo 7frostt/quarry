@@ -9,7 +9,6 @@ import {
   Play,
   RotateCcw,
   X,
-  Zap,
 } from "lucide-react";
 import { AGENT_IDS, AGENT_META } from "@/lib/agentSwarm";
 import { useSwarmSlice, type SwarmStore } from "@/lib/swarmStore";
@@ -19,7 +18,6 @@ interface SwarmHudPillProps {
   swarmStore: SwarmStore;
   onTogglePause: () => void;
   onToggleSpeed: () => void;
-  onInstant: () => void;
   onCancel: () => void;
   onDismissSummary: () => void;
   onRevertAndReplay: () => void;
@@ -29,7 +27,6 @@ function SwarmHudPillComponent({
   swarmStore,
   onTogglePause,
   onToggleSpeed,
-  onInstant,
   onCancel,
   onDismissSummary,
   onRevertAndReplay,
@@ -67,7 +64,7 @@ function SwarmHudPillComponent({
             </div>
 
             <div className="flex items-center gap-2 min-w-0">
-              <span className="text-[11px] font-medium text-[#FAFAFA] truncate max-w-[180px] sm:max-w-[240px]">
+              <span className="text-[11px] font-medium text-[#FAFAFA] truncate max-w-[190px] sm:max-w-[260px]">
                 Fixing{" "}
                 <span className="font-mono tabular-nums">
                   {Math.min(swarmState.completedSteps + 1, swarmState.totalSteps)}/{swarmState.totalSteps}
@@ -123,16 +120,6 @@ function SwarmHudPillComponent({
               >
                 <FastForward className="w-2.5 h-2.5" aria-hidden="true" />
                 <span>{swarmState.speed}×</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onInstant}
-                title="Apply all remaining fixes immediately"
-                className="h-6 px-2.5 rounded-full bg-white hover:bg-zinc-200 text-[#050505] text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors"
-              >
-                <Zap className="w-2.5 h-2.5" aria-hidden="true" />
-                <span>Instant</span>
               </button>
 
               <button

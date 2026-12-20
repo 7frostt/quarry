@@ -18,6 +18,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Save,
+  Upload,
 } from "lucide-react";
 import { AuthButton } from "@/components/AuthButton";
 import { cn } from "@/lib/utils";
@@ -32,6 +33,7 @@ interface TopBarProps {
   presetTableCounts: Record<string, number>;
   onSelectPreset: (presetId: string) => void;
   onOpenEditor: () => void;
+  onTriggerLocalFileUpload: () => void;
   onOpenGitHubImport: () => void;
   onOpenCloudWorkspaces: () => void;
   onSaveSnapshot: () => void;
@@ -58,6 +60,7 @@ function TopBarComponent({
   presetTableCounts,
   onSelectPreset,
   onOpenEditor,
+  onTriggerLocalFileUpload,
   onOpenGitHubImport,
   onOpenCloudWorkspaces,
   onSaveSnapshot,
@@ -241,6 +244,20 @@ function TopBarComponent({
                 </div>
 
                 <div className="mt-1.5 pt-1.5 border-t border-white/[0.08] space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPresetMenuOpen(false);
+                      onTriggerLocalFileUpload();
+                    }}
+                    className="w-full text-left rounded-lg px-2.5 py-2 hover:bg-white/[0.06] text-xs font-medium text-[#FAFAFA] flex items-center justify-between gap-2 transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Upload className="w-3.5 h-3.5 text-[#34D399]" aria-hidden="true" />
+                      <span>Upload local file...</span>
+                    </span>
+                    <span className="font-mono text-[10px] text-[#71717A]">.sql / .prisma / .ts</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {

@@ -39,7 +39,7 @@ const OPAQUE_BUBBLE_CLASS: Record<string, string> = {
 };
 
 function AgentCursorLayerComponent({ swarmStore }: AgentCursorLayerProps) {
-  const { agents, visible } = useSwarmSlice(swarmStore, "agents");
+  const { agents, bounds, visible } = useSwarmSlice(swarmStore, "agents");
 
   if (!visible) return null;
 
@@ -53,8 +53,10 @@ function AgentCursorLayerComponent({ swarmStore }: AgentCursorLayerProps) {
           const agent = agents[id];
           if (!agent.visible) return null;
           const meta = AGENT_META[id];
-          // Flip bubble left for far-right tables in world coordinates so it stays cleanly inside view
-          const flipLeft = agent.worldX > 900;
+
+          // Auto-flip bubble away from right and bottom canvas edges using live graph bounds
+          const flipLeft = agent.worldX > bounds.maxX - 180;
+          const flipUp = agent.worldY > bounds.maxY - 90;
 
           return (
             <motion.div
@@ -86,14 +88,15 @@ function AgentCursorLayerComponent({ swarmStore }: AgentCursorLayerProps) {
                   {agent.message && (
                     <motion.div
                       key={agent.messageSeq}
-                      initial={{ opacity: 0, scale: 0.92, y: -3 }}
+                      initial={{ opacity: 0, scale: 0.92, y: flipUp ? 3 : -3 }}
                       animate={{ opacity: 1, scale: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.95, y: -2 }}
+                      exit={{ opacity: 0, scale: 0.95, y: flipUp ? 2 : -2 }}
                       transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
                       className={cn(
-                        "absolute top-[42px] border rounded-xl px-3 py-1.5 text-[12px] leading-snug font-medium max-w-[270px] w-max shadow-[0_8px_22px_rgba(0,0,0,0.8)]",
+                        "absolute border rounded-xl px-3 py-1.5 text-[12px] leading-snug font-medium max-w-[270px] w-max shadow-[0_8px_22px_rgba(0,0,0,0.8)]",
                         OPAQUE_BUBBLE_CLASS[id],
-                        flipLeft ? "right-[14px]" : "left-[16px]"
+                        flipLeft ? "right-[14px]" : "left-[16px]",
+                        flipUp ? "bottom-[28px]" : "top-[42px]"
                       )}
                     >
                       {agent.message}

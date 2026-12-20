@@ -2,8 +2,10 @@
 
 import { useSyncExternalStore } from "react";
 import {
+  computeAgentBounds,
   createInitialStressState,
   createInitialSwarmState,
+  type AgentBounds,
   type AgentCursorState,
   type AgentId,
   type AgentLogEntry,
@@ -16,6 +18,7 @@ export type NodeAgentAction = "scanning" | "fixing" | "stressed";
 
 export interface AgentsSlice {
   agents: Record<AgentId, AgentCursorState>;
+  bounds: AgentBounds;
   visible: boolean;
 }
 
@@ -56,10 +59,14 @@ export class SwarmStore {
     canvasSignals: new Set(),
   };
 
-  constructor(initialAgents: Record<AgentId, AgentCursorState>) {
+  constructor(
+    initialAgents: Record<AgentId, AgentCursorState>,
+    initialPositions: Record<string, { x: number; y: number }> = {}
+  ) {
     this.slices = {
       agents: {
         agents: initialAgents,
+        bounds: computeAgentBounds(initialPositions),
         visible: true,
       },
       swarm: {

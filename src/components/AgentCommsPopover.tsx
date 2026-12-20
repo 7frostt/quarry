@@ -15,6 +15,16 @@ interface AgentCommsPopoverProps {
   onClose: () => void;
 }
 
+function formatClockTime(ts: number): string {
+  const d = new Date(ts);
+  return d.toLocaleTimeString("en-US", {
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
 function AgentCommsPopoverComponent({
   isOpen,
   swarmStore,
@@ -102,14 +112,19 @@ function AgentCommsPopoverComponent({
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={cn(
-                          "font-mono text-[10px] font-semibold",
-                          isUser ? "text-[#FAFAFA]" : meta?.tagClass
-                        )}
-                      >
-                        {isUser ? "You" : meta?.name}
-                      </span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={cn(
+                            "font-mono text-[10px] font-semibold shrink-0",
+                            isUser ? "text-[#FAFAFA]" : meta?.tagClass
+                          )}
+                        >
+                          {isUser ? "You" : meta?.name}
+                        </span>
+                        <span className="font-mono text-[9px] tabular-nums text-[#52525B] shrink-0">
+                          {formatClockTime(entry.timestamp)}
+                        </span>
+                      </div>
                       {entry.table && (
                         <span className="font-mono text-[9.5px] text-[#71717A] truncate">
                           {entry.table}
