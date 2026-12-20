@@ -114,6 +114,13 @@ function AgentCommsPopoverComponent({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span
+                          style={{
+                            backgroundColor: isUser ? "#FAFAFA" : meta?.color ?? "#A1A1AA",
+                          }}
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span
                           className={cn(
                             "font-mono text-[10px] font-semibold shrink-0",
                             isUser ? "text-[#FAFAFA]" : meta?.tagClass

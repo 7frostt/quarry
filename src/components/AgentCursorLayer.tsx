@@ -54,9 +54,9 @@ function AgentCursorLayerComponent({ swarmStore }: AgentCursorLayerProps) {
           if (!agent.visible) return null;
           const meta = AGENT_META[id];
 
-          // Auto-flip bubble away from right and bottom canvas edges using live graph bounds
-          const flipLeft = agent.worldX > bounds.maxX - 180;
-          const flipUp = agent.worldY > bounds.maxY - 90;
+          // Auto-flip bubble away from all 4 canvas edges using live graph bounds
+          const flipLeft = agent.worldX > bounds.maxX - 180 && agent.worldX > bounds.minX + 180;
+          const flipUp = agent.worldY > bounds.maxY - 90 && agent.worldY > bounds.minY + 120;
 
           return (
             <motion.div
@@ -93,7 +93,7 @@ function AgentCursorLayerComponent({ swarmStore }: AgentCursorLayerProps) {
                       exit={{ opacity: 0, scale: 0.95, y: flipUp ? 2 : -2 }}
                       transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
                       className={cn(
-                        "absolute border rounded-xl px-3 py-1.5 text-[12px] leading-snug font-medium max-w-[270px] w-max shadow-[0_8px_22px_rgba(0,0,0,0.8)]",
+                        "absolute border rounded-xl px-2.5 py-1.5 text-[11.5px] leading-snug font-medium max-w-[244px] w-max shadow-[0_8px_22px_rgba(0,0,0,0.8)]",
                         OPAQUE_BUBBLE_CLASS[id],
                         flipLeft ? "right-[14px]" : "left-[16px]",
                         flipUp ? "bottom-[28px]" : "top-[42px]"

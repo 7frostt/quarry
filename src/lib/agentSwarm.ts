@@ -1,9 +1,11 @@
 import { formatLatency, formatRowCount, formatSizeMb } from "@/lib/utils";
 import type {
   BottleneckIssue,
+  QuerySimulationResult,
   SchemaModel,
   SimulationResult,
   TableDef,
+  WorkloadProfile,
 } from "@/types/schema";
 
 export type AgentId = "scout" | "architect" | "chaos";
@@ -71,6 +73,7 @@ export interface AgentLogEntry {
 export interface AgentBounds {
   minX: number;
   maxX: number;
+  minY: number;
   maxY: number;
 }
 
@@ -105,6 +108,14 @@ export interface StressTelemetryState {
   samples: number[];
 }
 
+export interface AgentBeat {
+  agent: AgentId;
+  table: string | null;
+  column: string | null;
+  text: string;
+  mood: AgentMood;
+}
+
 export type CanvasUserAction =
   | "inspect"
   | "fix_table"
@@ -115,6 +126,32 @@ export type CanvasUserAction =
 const NODE_WIDTH = 300;
 const HEADER_HEIGHT = 56;
 const ROW_HEIGHT = 28;
+
+// Keep every bubble concise & demo-readable (~85 chars max)
+function clipLine(text: string, maxLen = 84): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+// Per-category shuffle-bag picker (guarantees zero back-to-back repeats)
+function pickFromPool<T extends { id: string }>(
+  pool: T[],
+  usedIds: Set<string>,
+  seed = 0
+): T {
+  let available = pool.filter((item) => !usedIds.has(item.id));
+  if (available.length === 0) {
+    for (const item of pool) {
+      usedIds.delete(item.id);
+    }
+    available = pool;
+  }
+  const idx = Math.abs(usedIds.size * 7 + seed * 3) % available.length;
+  const chosen = available[idx] ?? pool[0];
+  usedIds.add(chosen.id);
+  return chosen;
+}
 
 export function createInitialSwarmState(): SwarmRunState {
   return {
@@ -147,17 +184,19 @@ export function computeAgentBounds(
 ): AgentBounds {
   const vals = Object.values(positions);
   if (vals.length === 0) {
-    return { minX: 0, maxX: 1100, maxY: 600 };
+    return { minX: 0, maxX: 1100, minY: 0, maxY: 600 };
   }
   let minX = Infinity;
   let maxX = -Infinity;
+  let minY = Infinity;
   let maxY = -Infinity;
   for (const p of vals) {
     if (p.x < minX) minX = p.x;
     if (p.x + NODE_WIDTH > maxX) maxX = p.x + NODE_WIDTH;
+    if (p.y < minY) minY = p.y;
     if (p.y + 240 > maxY) maxY = p.y + 240;
   }
-  return { minX, maxX, maxY };
+  return { minX, maxX, minY, maxY };
 }
 
 export function calculateSwarmEtaSeconds(
@@ -171,6 +210,7 @@ export function calculateSwarmEtaSeconds(
   return Math.round((clamped / speed) * 10) / 10;
 }
 
+// Spread landing edges around the node so staggered bubbles don't obscure each other
 export function resolveTableAnchor(
   nodePos: { x: number; y: number },
   table: TableDef,
@@ -188,24 +228,25 @@ export function resolveTableAnchor(
     }
   }
 
+  const approxH = HEADER_HEIGHT + Math.max(1, table.columns.length) * ROW_HEIGHT + 24;
   const driftX = ((stepOffset % 3) - 1) * 10;
   const driftY = (((stepOffset + 1) % 3) - 1) * 6;
 
   if (agent === "scout") {
     return {
-      worldX: nodePos.x + 28 + driftX,
+      worldX: nodePos.x + 18 + driftX,
       worldY: nodePos.y + rowY + driftY,
     };
   }
   if (agent === "architect") {
     return {
-      worldX: nodePos.x + Math.min(NODE_WIDTH - 34, 266) + driftX,
-      worldY: nodePos.y + rowY + 4 + driftY,
+      worldX: nodePos.x + Math.min(NODE_WIDTH - 22, 278) + driftX,
+      worldY: nodePos.y + Math.min(approxH - 20, rowY + 18) + driftY,
     };
   }
   return {
-    worldX: nodePos.x + 248 + driftX,
-    worldY: nodePos.y + 18 + driftY,
+    worldX: nodePos.x + 246 + driftX,
+    worldY: (stepOffset % 2 === 0 ? nodePos.y + 14 : nodePos.y + approxH - 16) + driftY,
   };
 }
 
@@ -284,7 +325,8 @@ export function buildSwarmStepDialogue(
   nextIssue: BottleneckIssue | null,
   schema: SchemaModel,
   simulation: SimulationResult,
-  stepIndex: number
+  stepIndex: number,
+  usedIds: Set<string> = new Set()
 ): SwarmStepDialogue {
   const tableDef = schema.tables.find((t) => t.name === issue.table);
   const tableMetric = simulation.tableMetrics[issue.table];
@@ -299,116 +341,234 @@ export function buildSwarmStepDialogue(
   if (issue.type === "REDUNDANT_INDEX") {
     const reclaimed = issue.reclaimedMb ? formatSizeMb(issue.reclaimedMb) : "RAM";
     const dropName = issue.dropIndexName ?? `idx_${issue.table}_${issue.columns[0] ?? "col"}`;
+    const redScout = pickFromPool(
+      [
+        { id: "rs-1", text: `@Architect, ${issue.table}.${cols} is shadowed by a composite` },
+        { id: "rs-2", text: `duplicate B-Tree on ${issue.table}.${cols}; safe to drop` },
+      ],
+      usedIds,
+      stepIndex
+    );
+    const redStart = pickFromPool(
+      [
+        { id: "ra-1", text: `leftmost-prefix covers ${dropName}; reclaiming ${reclaimed}` },
+        { id: "ra-2", text: `dropping redundant ${dropName} CONCURRENTLY` },
+      ],
+      usedIds,
+      stepIndex
+    );
+    const redChaos = pickFromPool(
+      [
+        { id: "rc-1", text: `fewer indexes = faster INSERTs, love to see it` },
+        { id: "rc-2", text: `trimmed dead weight; write amplification dropping` },
+      ],
+      usedIds,
+      stepIndex
+    );
     return {
-      scoutLine: `wait @Architect, ${issue.table}.${cols} looks shadowed by a composite index`,
-      architectStartLine: `wait @Scout, ${dropName} is already covered by leftmost prefix; dropping it to reclaim RAM`,
-      architectDoneLine: `dropped cleanly. freed ${reclaimed} and cut write overhead`,
-      scoutReactLine: nextLabel ? `nice. hopping to ${nextLabel} next` : `leaner B-Tree already`,
-      chaosLine: `appreciate the cleanup; fewer indexes keeps INSERT latency flat`,
-      architectChaosReply: `always trim dead weight`,
+      scoutLine: clipLine(redScout.text),
+      architectStartLine: clipLine(redStart.text),
+      architectDoneLine: clipLine(`dropped. freed ${reclaimed} and cut write overhead`),
+      scoutReactLine: nextLabel ? clipLine(`clean. hopping to ${nextLabel} next`) : null,
+      chaosLine: clipLine(redChaos.text),
+      architectChaosReply: clipLine(`leaner B-Trees always win`),
     };
   }
 
   if (issue.type === "MISSING_PRIMARY_KEY") {
     return {
-      scoutLine: `flagging ${issue.table}: zero PRIMARY KEY at ${rowsStr} rows`,
-      architectStartLine: `adding identity PK on ${issue.table} for fast point lookups`,
-      architectDoneLine: `done. ${beforeStr} -> ${afterStr}, replication-safe`,
-      scoutReactLine: nextLabel ? `clean. sliding over to ${nextLabel}` : null,
+      scoutLine: clipLine(`@Architect, ${issue.table} has no PK at ${rowsStr} rows`),
+      architectStartLine: clipLine(`adding identity PK on ${issue.table} for fast lookups`),
+      architectDoneLine: clipLine(`done. ${beforeStr} -> ${afterStr}, replication-safe`),
+      scoutReactLine: nextLabel ? clipLine(`nice. checking ${nextLabel}`) : null,
       chaosLine: null,
       architectChaosReply: null,
     };
   }
 
   if (issue.type === "MISSING_COMPOSITE_INDEX") {
-    const scoutLines = [
-      `yo @Architect, ${issue.table}(${cols}) is sorting ${rowsStr} rows in memory (${beforeStr})`,
-      `spotted a sort cliff on ${issue.table}(${cols}) across ${rowsStr} rows (${beforeStr})`,
-    ];
-    const startLines = [
-      `building composite CONCURRENTLY index on (${cols})`,
-      `locking in B-Tree key order (${cols}) with zero write stall`,
-    ];
+    const sc = pickFromPool(
+      [
+        { id: "cs-1", text: `${issue.table}(${cols}) sorting ${rowsStr} rows (${beforeStr})` },
+        { id: "cs-2", text: `sort cliff on ${issue.table}(${cols}), spilling work_mem` },
+        { id: "cs-3", text: `filter + ORDER BY missing composite on ${issue.table}` },
+      ],
+      usedIds,
+      stepIndex
+    );
+    const ar = pickFromPool(
+      [
+        { id: "ca-1", text: `building composite (${cols}) CONCURRENTLY` },
+        { id: "ca-2", text: `locking key order (${cols}), zero write stall` },
+      ],
+      usedIds,
+      stepIndex
+    );
+    const ad = pickFromPool(
+      [
+        { id: "cd-1", text: `clean. ${beforeStr} -> ${afterStr}, zero locks` },
+        { id: "cd-2", text: `done. sort spill eliminated (${afterStr})` },
+      ],
+      usedIds,
+      stepIndex
+    );
+    const chaosLine =
+      tableDef && tableDef.avgRowBytes >= 260
+        ? clipLine(`${issue.table} is ${tableDef.avgRowBytes}B/row; idx now +${idxFootprint}`)
+        : stepIndex % 2 === 1
+          ? clipLine(`idx footprint +${idxFootprint}, write tax +${simulation.writeTaxPct}%`)
+          : null;
     return {
-      scoutLine: scoutLines[stepIndex % scoutLines.length],
-      architectStartLine: startLines[stepIndex % startLines.length],
-      architectDoneLine: `clean. ${beforeStr} -> ${afterStr}, zero table locks`,
+      scoutLine: clipLine(sc.text),
+      architectStartLine: clipLine(ar.text),
+      architectDoneLine: clipLine(ad.text),
       scoutReactLine: nextLabel
-        ? `sheesh, ${beforeStr} -> ${afterStr}. checking ${nextLabel} next`
-        : `sheesh, ${beforeStr} -> ${afterStr}. that cleared the sort spill`,
-      chaosLine:
-        tableDef && tableDef.avgRowBytes >= 260
-          ? `careful @Architect, ${issue.table} is ${tableDef.avgRowBytes}B/row and index footprint is +${idxFootprint}`
-          : stepIndex % 2 === 1
-            ? `index footprint just crossed +${idxFootprint}; write tax is +${simulation.writeTaxPct}%`
-            : null,
-      architectChaosReply:
-        tableDef && tableDef.avgRowBytes >= 260
-          ? `worth it on ${workloadLabel} load, P99 dropped 99%+`
-          : stepIndex % 2 === 1
-            ? `keeping an eye on write tax, still well under budget`
-            : null,
+        ? clipLine(`sheesh, ${beforeStr} -> ${afterStr}. onto ${nextLabel}`)
+        : clipLine(`${beforeStr} -> ${afterStr}. sort spill gone`),
+      chaosLine,
+      architectChaosReply: chaosLine
+        ? clipLine(`worth it on ${workloadLabel} load, P99 dropped 99%+`)
+        : null,
     };
   }
 
   if (issue.type === "UNINDEXED_FK") {
-    const scoutVariants = [
-      `yo @Architect, ${issue.table}.${cols} is brute-forcing ${rowsStr} rows (${beforeStr} seq scan)`,
-      `@Architect, unindexed FK ${issue.table}.${cols} spiking joins to ${beforeStr}`,
-      `catch this: ${issue.table}.${cols} full-scanning ${rowsStr} rows per join (${beforeStr})`,
-    ];
-    const archStartVariants = [
-      `on it, spinning up CONCURRENTLY index so we don't block writes`,
-      `seeing it. building B-Tree on ${cols} non-blocking now`,
-      `got it, patching ${issue.table}(${cols}) with zero table locks`,
-    ];
+    const sc = pickFromPool(
+      [
+        { id: "fks-1", text: `yo @Architect, ${issue.table}.${cols} raw-scanning ${rowsStr}` },
+        { id: "fks-2", text: `unindexed FK ${issue.table}.${cols} spiking to ${beforeStr}` },
+        { id: "fks-3", text: `${issue.table}.${cols} brute-forcing joins (${beforeStr})` },
+        { id: "fks-4", text: `nested loop cliff on ${issue.table}.${cols} (${rowsStr})` },
+      ],
+      usedIds,
+      stepIndex
+    );
+    const ar = pickFromPool(
+      [
+        { id: "fka-1", text: `on it; building CONCURRENTLY so writes don't stall` },
+        { id: "fka-2", text: `spinning up B-Tree on ${cols}, zero table locks` },
+        { id: "fka-3", text: `patching ${issue.table}(${cols}) non-blocking now` },
+        { id: "fka-4", text: `got it, indexing ${cols} with O(log N) lookup` },
+      ],
+      usedIds,
+      stepIndex
+    );
+    const ad = pickFromPool(
+      [
+        { id: "fkd-1", text: `clean. ${beforeStr} -> ${afterStr}, zero locks` },
+        { id: "fkd-2", text: `shipped. dropped ${beforeStr} -> ${afterStr}` },
+        { id: "fkd-3", text: `B-Tree live on ${cols} (${afterStr})` },
+      ],
+      usedIds,
+      stepIndex
+    );
+    const chaosLine =
+      simulation.writeTaxPct >= 10 || (tableDef && tableDef.avgRowBytes >= 280)
+        ? clipLine(`careful: idx +${idxFootprint}, write tax +${simulation.writeTaxPct}%`)
+        : stepIndex % 2 === 1
+          ? clipLine(`${issue.table} is ${tableDef?.avgRowBytes ?? 200}B/row; watching RAM`)
+          : null;
     return {
-      scoutLine: scoutVariants[stepIndex % scoutVariants.length],
-      architectStartLine: archStartVariants[stepIndex % archStartVariants.length],
-      architectDoneLine: `clean. dropped ${beforeStr} -> ${afterStr}, zero locks`,
+      scoutLine: clipLine(sc.text),
+      architectStartLine: clipLine(ar.text),
+      architectDoneLine: clipLine(ad.text),
       scoutReactLine: nextLabel
-        ? `sheesh, ${beforeStr} -> ${afterStr}. moving to ${nextLabel} next`
-        : `boom, ${beforeStr} -> ${afterStr}. that was the last big join`,
-      chaosLine:
-        simulation.writeTaxPct >= 10 || (tableDef && tableDef.avgRowBytes >= 280)
-          ? `careful @Architect, index footprint is +${idxFootprint} and write tax hit +${simulation.writeTaxPct}%`
-          : stepIndex % 2 === 1
-            ? `heads up, ${issue.table} is ${tableDef?.avgRowBytes ?? 200}B/row; watch RAM at ${rowsStr} rows`
-            : null,
-      architectChaosReply:
-        simulation.writeTaxPct >= 10 || (tableDef && tableDef.avgRowBytes >= 280)
-          ? `worth it on ${workloadLabel} load, P99 dropped 99%+`
-          : null,
+        ? clipLine(`sheesh, ${beforeStr} -> ${afterStr}. next: ${nextLabel}`)
+        : clipLine(`boom, ${beforeStr} -> ${afterStr}. last hot join cleared`),
+      chaosLine,
+      architectChaosReply: chaosLine
+        ? clipLine(`worth it on ${workloadLabel}, P99 down 99%+`)
+        : null,
     };
   }
 
   return {
-    scoutLine: `${issue.table}.${cols} triggers full scan across ${rowsStr} rows (${beforeStr})`,
-    architectStartLine: `indexing ${issue.table}(${cols}) CONCURRENTLY without blocking writes`,
-    architectDoneLine: `applied. ${beforeStr} -> ${afterStr}`,
-    scoutReactLine: nextLabel ? `solid. heading to ${nextLabel}` : null,
+    scoutLine: clipLine(`${issue.table}.${cols} full-scanning ${rowsStr} (${beforeStr})`),
+    architectStartLine: clipLine(`indexing ${issue.table}(${cols}) CONCURRENTLY`),
+    architectDoneLine: clipLine(`applied. ${beforeStr} -> ${afterStr}`),
+    scoutReactLine: nextLabel ? clipLine(`solid. heading to ${nextLabel}`) : null,
     chaosLine:
       stepIndex % 2 === 1
-        ? `checking lock budget on ${issue.table} (${rowsStr} rows, +${simulation.writeTaxPct}% write tax)`
+        ? clipLine(`checking lock budget on ${issue.table} (+${simulation.writeTaxPct}%)`)
         : null,
     architectChaosReply:
-      stepIndex % 2 === 1 ? `non-blocking DDL only, safe for prod` : null,
+      stepIndex % 2 === 1 ? clipLine(`non-blocking DDL only, safe for prod`) : null,
   };
 }
 
-export function buildSwarmWrapUp(afterHealth: number, fixedCount: number): {
+export function buildSwarmWrapUp(
+  afterHealth: number,
+  afterLatencyMs: number,
+  writeTaxPct: number,
+  fixedCount: number,
+  usedIds: Set<string> = new Set()
+): {
   architectLine: string;
-  scoutLine: string;
+  followupAgent: "scout" | "chaos";
+  followupLine: string;
 } {
   if (afterHealth >= 90) {
+    const a = pickFromPool(
+      [
+        { id: "wu-a1", text: `${afterHealth}/100 health. zero sequential scans left` },
+        { id: "wu-a2", text: `all ${fixedCount} fixes live. ${formatLatency(afterLatencyMs)} total` },
+      ],
+      usedIds
+    );
+    const fu = pickFromPool(
+      [
+        { id: "wu-s1", agent: "scout" as const, text: `ship that migration.` },
+        {
+          id: "wu-c1",
+          agent: "chaos" as const,
+          text: `fine, ${formatLatency(afterLatencyMs)} is clean. watching +${writeTaxPct}% write tax`,
+        },
+      ],
+      usedIds
+    );
     return {
-      architectLine: `${afterHealth}/100 health. zero sequential scans left`,
-      scoutLine: `ship that migration.`,
+      architectLine: clipLine(a.text),
+      followupAgent: fu.agent,
+      followupLine: clipLine(fu.text),
     };
   }
   return {
-    architectLine: `wrapped ${fixedCount} fix(es). health climbed to ${afterHealth}/100`,
-    scoutLine: `nice pass, check remaining warnings when ready`,
+    architectLine: clipLine(`wrapped ${fixedCount} fix(es). health now ${afterHealth}/100`),
+    followupAgent: "scout",
+    followupLine: clipLine(`check remaining warnings when ready`),
+  };
+}
+
+export function buildMidStressSwarmLines(phase: "start" | "cleared"): {
+  beat1?: AgentBeat;
+  beat2?: AgentBeat;
+} {
+  if (phase === "start") {
+    return {
+      beat1: {
+        agent: "chaos",
+        table: null,
+        column: null,
+        text: clipLine(`mid-flight indexing? bold move`),
+        mood: "warning",
+      },
+      beat2: {
+        agent: "architect",
+        table: null,
+        column: null,
+        text: clipLine(`zero-lock CONCURRENTLY; watch red packets clear`),
+        mood: "fixing",
+      },
+    };
+  }
+  return {
+    beat1: {
+      agent: "chaos",
+      table: null,
+      column: null,
+      text: clipLine(`okay wow P99 just fell off a cliff`),
+      mood: "celebrating",
+    },
   };
 }
 
@@ -418,7 +578,8 @@ export function buildStressDialogue(
   qps: number,
   p99Ms: number,
   tick: number,
-  prevWasCritical: boolean
+  prevWasCritical: boolean,
+  usedIds: Set<string> = new Set()
 ): {
   speaker: "chaos" | "scout";
   table: string | null;
@@ -432,17 +593,24 @@ export function buildStressDialogue(
     (i) => !i.isApplied && i.severity === "critical"
   );
 
-  // Instant reaction when traffic clears mid-burst!
   if (prevWasCritical && p99Ms < 65 && unfixedCritical.length === 0) {
     const firstTable = schema.tables[0]?.name ?? null;
+    const cleared = pickFromPool(
+      [
+        { id: "st-cl-1", text: `traffic just cleared; P99 flatlined at ${p99Str}` },
+        { id: "st-cl-2", text: `okay wow P99 just fell off a cliff (${p99Str})` },
+      ],
+      usedIds,
+      tick
+    );
     return {
       speaker: "chaos",
       table: firstTable,
       column: null,
-      text: `traffic just cleared! P99 flatlined back under ${p99Str}`,
+      text: clipLine(cleared.text),
       followup: {
         speaker: "scout",
-        text: `every join riding B-Tree now, zero backlog`,
+        text: clipLine(`every join riding B-Tree now, zero backlog`),
       },
     };
   }
@@ -450,21 +618,27 @@ export function buildStressDialogue(
   if (unfixedCritical.length > 0) {
     const pick = unfixedCritical[Math.floor(tick / 5) % unfixedCritical.length];
     const col = pick.columns[0] ?? "id";
-    const lines = [
-      `flooding ${pick.table} at ${qpsStr} QPS; queue backing up hard (${p99Str} P99)`,
-      `p99 spiking to ${p99Str} on ${pick.table}.${col} under ${qpsStr} req/s`,
-      `connection pool sweating on ${pick.table} (${p99Str} tail latency)`,
-    ];
+    const line = pickFromPool(
+      [
+        { id: "st-h1", text: `flooding ${pick.table} at ${qpsStr} QPS; queue backing up` },
+        { id: "st-h2", text: `p99 spiking to ${p99Str} on ${pick.table}.${col}` },
+        { id: "st-h3", text: `pool sweating on ${pick.table} (${p99Str} tail)` },
+        { id: "st-h4", text: `0 FK index on ${pick.table}.${col}? let's watch it melt` },
+        { id: "st-h5", text: `${qpsStr} req/s hammering unindexed ${pick.table}` },
+      ],
+      usedIds,
+      tick
+    );
     return {
       speaker: "chaos",
       table: pick.table,
       column: col,
-      text: lines[Math.floor(tick / 5) % lines.length],
+      text: clipLine(line.text),
       followup:
         Math.floor(tick / 5) % 2 === 0
           ? {
               speaker: "scout",
-              text: `offending FK is ${pick.table}.${col}; seq scan eating workers`,
+              text: clipLine(`offending FK is ${pick.table}.${col}; seq scan eating workers`),
             }
           : undefined,
     };
@@ -472,11 +646,270 @@ export function buildStressDialogue(
 
   const healthyTable =
     schema.tables[tick % Math.max(1, schema.tables.length)]?.name ?? null;
+  const calm = pickFromPool(
+    [
+      { id: "st-ok-1", text: `holding ${qpsStr} QPS cleanly, P99 at ${p99Str}` },
+      { id: "st-ok-2", text: `zero backlog at ${qpsStr} req/s (${p99Str})` },
+    ],
+    usedIds,
+    tick
+  );
   return {
     speaker: "chaos",
     table: healthyTable,
     column: null,
-    text: `holding ${qpsStr} QPS cleanly, P99 steady at ${p99Str}`,
+    text: clipLine(calm.text),
+  };
+}
+
+// ---------- REACTIVE USER ACTION BUILDERS ----------
+
+export function buildScaleReaction(
+  baseRowScale: number,
+  schema: SchemaModel,
+  simulation: SimulationResult,
+  usedIds: Set<string>
+): { beat1: AgentBeat; beat2?: AgentBeat } | null {
+  const unfixed = simulation.issues.filter((i) => !i.isApplied);
+  const hottest = [...schema.tables].sort(
+    (a, b) =>
+      (simulation.tableMetrics[b.name]?.estimatedLatencyMs ?? 0) -
+      (simulation.tableMetrics[a.name]?.estimatedLatencyMs ?? 0)
+  )[0];
+  const scaleStr = formatRowCount(baseRowScale);
+  const totalStr = formatLatency(simulation.totalLatencyMs);
+
+  if (baseRowScale >= 1_000_000 && unfixed.length > 0 && hottest) {
+    const hLat = formatLatency(simulation.tableMetrics[hottest.name]?.estimatedLatencyMs ?? 1);
+    const cLine = pickFromPool(
+      [
+        { id: "sc-hi-1", text: `cranking to ${scaleStr}? hope you like ${totalStr} timeouts` },
+        { id: "sc-hi-2", text: `${scaleStr} rows with ${unfixed.length} traps; bold move` },
+        { id: "sc-hi-3", text: `at ${scaleStr} rows, unindexed joins start melting CPU` },
+      ],
+      usedIds
+    );
+    const sLine = pickFromPool(
+      [
+        { id: "sc-hs-1", text: `yup, ${hottest.name} just blew past ${hLat}` },
+        { id: "sc-hs-2", text: `${hottest.name} is leading latency at ${hLat}` },
+      ],
+      usedIds
+    );
+    return {
+      beat1: { agent: "chaos", table: hottest.name, column: null, text: clipLine(cLine.text), mood: "warning" },
+      beat2: { agent: "scout", table: hottest.name, column: null, text: clipLine(sLine.text), mood: "scanning" },
+    };
+  }
+
+  if (baseRowScale <= 10_000 && unfixed.length > 0) {
+    const target = hottest?.name ?? schema.tables[0]?.name ?? null;
+    const sLine = pickFromPool(
+      [
+        { id: "sc-lo-1", text: `everything looks fast at ${scaleStr}; that hides prod outages` },
+        { id: "sc-lo-2", text: `tiny ${scaleStr} seed masks ${unfixed.length} seq scan trap(s)` },
+      ],
+      usedIds
+    );
+    return {
+      beat1: { agent: "scout", table: target, column: null, text: clipLine(sLine.text), mood: "scanning" },
+    };
+  }
+
+  return null;
+}
+
+export function buildWorkloadReaction(
+  workload: WorkloadProfile,
+  schema: SchemaModel,
+  simulation: SimulationResult,
+  usedIds: Set<string>
+): { beat1: AgentBeat } {
+  const mostIndexed = [...schema.tables].sort(
+    (a, b) =>
+      (simulation.tableMetrics[b.name]?.indexCount ?? 0) -
+      (simulation.tableMetrics[a.name]?.indexCount ?? 0)
+  )[0];
+  const target = mostIndexed?.name ?? schema.tables[0]?.name ?? null;
+
+  if (workload === "write-heavy") {
+    const line = pickFromPool(
+      [
+        { id: "wl-w1", text: `write-heavy: extra idx on ${target ?? "tables"} taxes INSERTs` },
+        { id: "wl-w2", text: `20/80 writes; write tax now +${simulation.writeTaxPct}%` },
+      ],
+      usedIds
+    );
+    return {
+      beat1: { agent: "chaos", table: target, column: null, text: clipLine(line.text), mood: "warning" },
+    };
+  }
+
+  if (workload === "read-heavy") {
+    const line = pickFromPool(
+      [
+        { id: "wl-r1", text: `read-heavy: composite covering indexes pay off huge` },
+        { id: "wl-r2", text: `80/20 reads; B-Tree depth matters most at scale` },
+      ],
+      usedIds
+    );
+    return {
+      beat1: { agent: "architect", table: target, column: null, text: clipLine(line.text), mood: "fixing" },
+    };
+  }
+
+  const line = pickFromPool(
+    [
+      { id: "wl-b1", text: `balanced 50/50 OLTP; weigh read gains vs write tax` },
+      { id: "wl-b2", text: `balanced mode: keeping indexes lean on hot tables` },
+    ],
+    usedIds
+  );
+  return {
+    beat1: { agent: "scout", table: target, column: null, text: clipLine(line.text), mood: "scanning" },
+  };
+}
+
+export function buildSchemaLoadHuddle(
+  schema: SchemaModel,
+  simulation: SimulationResult,
+  sourceLabel: string | undefined,
+  usedIds: Set<string>
+): { beat1: AgentBeat; beat2: AgentBeat } {
+  const unfixed = simulation.issues.filter((i) => !i.isApplied);
+  const worst = [...schema.tables].sort(
+    (a, b) =>
+      (simulation.tableMetrics[b.name]?.estimatedLatencyMs ?? 0) -
+      (simulation.tableMetrics[a.name]?.estimatedLatencyMs ?? 0)
+  )[0];
+  const worstName = worst?.name ?? schema.tables[0]?.name ?? null;
+  const worstLat = formatLatency(
+    worst ? simulation.tableMetrics[worst.name]?.estimatedLatencyMs ?? 1 : 1
+  );
+  const tag = sourceLabel ? `${sourceLabel} loaded` : "fresh schema loaded";
+
+  if (simulation.healthScore >= 90 || unfixed.length === 0) {
+    return {
+      beat1: {
+        agent: "scout",
+        table: worstName,
+        column: null,
+        text: clipLine(`${tag}: ${schema.tables.length} tables scanned`),
+        mood: "celebrating",
+      },
+      beat2: {
+        agent: "architect",
+        table: worstName,
+        column: null,
+        text: clipLine(`actually super clean; ${simulation.healthScore}/100 out of the gate`),
+        mood: "celebrating",
+      },
+    };
+  }
+
+  const sLine = pickFromPool(
+    [
+      { id: "hl-s1", text: `${tag}: ${schema.tables.length}t, ${unfixed.length} bottlenecks found` },
+      { id: "hl-s2", text: `scanned ${schema.tables.length} tables; ${unfixed.length} traps spotted` },
+    ],
+    usedIds
+  );
+  const aLine = pickFromPool(
+    [
+      { id: "hl-a1", text: `worst is ${worstName} (${worstLat}). ready for Swarm Fix` },
+      { id: "hl-a2", text: `${worstName} hits ${worstLat}; hit Apply All to patch safely` },
+    ],
+    usedIds
+  );
+  return {
+    beat1: { agent: "scout", table: worstName, column: null, text: clipLine(sLine.text), mood: "scanning" },
+    beat2: { agent: "architect", table: worstName, column: null, text: clipLine(aLine.text), mood: "idle" },
+  };
+}
+
+export function buildManualFixReaction(
+  tableName: string,
+  columnName: string,
+  savedMs: number,
+  usedIds: Set<string>
+): AgentBeat {
+  const savedText = savedMs >= 5 ? `shaved ${formatLatency(savedMs)}` : "instant B-Tree ready";
+  const line = pickFromPool(
+    [
+      { id: "mf-1", text: `clean manual idx on ${tableName}.${columnName}; ${savedText}` },
+      { id: "mf-2", text: `nice surgical fix on ${tableName}.${columnName} (${savedText})` },
+      { id: "mf-3", text: `zero-lock index live on ${tableName}.${columnName}` },
+    ],
+    usedIds
+  );
+  return {
+    agent: "architect",
+    table: tableName,
+    column: columnName,
+    text: clipLine(line.text),
+    mood: "celebrating",
+  };
+}
+
+export function buildResetReaction(
+  baselineHealth: number,
+  firstTable: string | null,
+  usedIds: Set<string>
+): AgentBeat {
+  const line = pickFromPool(
+    [
+      { id: "rst-1", text: `resetting to ${baselineHealth}/100 health? my favorite part` },
+      { id: "rst-2", text: `back to raw unindexed chaos (${baselineHealth}/100)` },
+      { id: "rst-3", text: `wiped virtual indexes; ready to break things again` },
+    ],
+    usedIds
+  );
+  return {
+    agent: "chaos",
+    table: firstTable,
+    column: null,
+    text: clipLine(line.text),
+    mood: "warning",
+  };
+}
+
+export function buildQueryPlanReaction(
+  result: QuerySimulationResult,
+  usedIds: Set<string>
+): AgentBeat {
+  const primary = result.involvedTables[0] ?? null;
+  const latStr = formatLatency(result.estimatedTimeMs);
+
+  if (result.scanType === "Seq Scan" || result.status !== "healthy") {
+    const line = pickFromPool(
+      [
+        { id: "qp-bad-1", text: `that hits a ${result.scanType} on ${primary ?? "table"} (${latStr})` },
+        { id: "qp-bad-2", text: `${result.scanType} spotted (${latStr}); check the Plan drawer` },
+      ],
+      usedIds
+    );
+    return {
+      agent: "scout",
+      table: primary,
+      column: null,
+      text: clipLine(line.text),
+      mood: "warning",
+    };
+  }
+
+  const line = pickFromPool(
+    [
+      { id: "qp-ok-1", text: `clean ${result.scanType} on ${primary ?? "table"} (${latStr})` },
+      { id: "qp-ok-2", text: `fast B-Tree hit (${latStr}), minimal buffer reads` },
+    ],
+    usedIds
+  );
+  return {
+    agent: "scout",
+    table: primary,
+    column: null,
+    text: clipLine(line.text),
+    mood: "celebrating",
   };
 }
 
@@ -488,11 +921,11 @@ interface AmbientCandidate {
   text: string;
 }
 
-// 20+ distinct developer-style ambient observations with shuffle-without-repeat
+// 24+ distinct developer-style ambient observations using shuffle-bag queue
 export function pickAmbientObservation(
   schema: SchemaModel,
   simulation: SimulationResult,
-  usedTemplateIds: Set<string>
+  usedIds: Set<string>
 ): {
   templateId: string;
   agent: "scout" | "chaos";
@@ -505,8 +938,7 @@ export function pickAmbientObservation(
   const fks = unfixed.filter((i) => i.type === "UNINDEXED_FK");
   const composites = unfixed.filter((i) => i.type === "MISSING_COMPOSITE_INDEX");
   const redundants = unfixed.filter((i) => i.type === "REDUNDANT_INDEX");
-  const wideTables = [...schema.tables].sort((a, b) => b.avgRowBytes - a.avgRowBytes);
-  const wide = wideTables[0];
+  const wide = [...schema.tables].sort((a, b) => b.avgRowBytes - a.avgRowBytes)[0];
   const hottest = [...schema.tables].sort(
     (a, b) =>
       (simulation.tableMetrics[b.name]?.estimatedLatencyMs ?? 0) -
@@ -521,34 +953,11 @@ export function pickAmbientObservation(
     const rows = formatRowCount(simulation.tableMetrics[iss.table]?.estimatedRows ?? 1000);
     const col = iss.columns[0] ?? "id";
     candidates.push(
-      {
-        id: "fk-seq-1",
-        agent: "scout",
-        table: iss.table,
-        column: col,
-        text: `${iss.table}.${col} scanning ${rows} rows per join (${formatLatency(iss.beforeMs)})`,
-      },
-      {
-        id: "fk-seq-2",
-        agent: "scout",
-        table: iss.table,
-        column: col,
-        text: `missing B-Tree on ${iss.table}.${col}; nested loops hurt at ${rows} rows`,
-      },
-      {
-        id: "fk-seq-3",
-        agent: "chaos",
-        table: iss.table,
-        column: col,
-        text: `one traffic spike on ${iss.table}.${col} will peg CPU (${formatLatency(iss.beforeMs)})`,
-      },
-      {
-        id: "fk-seq-4",
-        agent: "scout",
-        table: iss.table,
-        column: col,
-        text: `tip: click ${iss.table}.${col} right on the card to index it live`,
-      }
+      { id: "amb-fk-1", agent: "scout", table: iss.table, column: col, text: `${iss.table}.${col} scanning ${rows} rows per join` },
+      { id: "amb-fk-2", agent: "scout", table: iss.table, column: col, text: `missing B-Tree on ${iss.table}.${col} (${formatLatency(iss.beforeMs)})` },
+      { id: "amb-fk-3", agent: "chaos", table: iss.table, column: col, text: `one spike on ${iss.table}.${col} will peg CPU` },
+      { id: "amb-fk-4", agent: "scout", table: iss.table, column: col, text: `tip: click ${iss.table}.${col} on card to index live` },
+      { id: "amb-fk-5", agent: "chaos", table: iss.table, column: col, text: `unindexed FK at ${rows} rows? bold choice` }
     );
   }
 
@@ -556,27 +965,9 @@ export function pickAmbientObservation(
     const iss = composites[0];
     const cols = iss.columns.join(", ");
     candidates.push(
-      {
-        id: "comp-1",
-        agent: "scout",
-        table: iss.table,
-        column: iss.columns[0] ?? null,
-        text: `composite gap on ${iss.table}(${cols}); recent feed queries spill to disk sort`,
-      },
-      {
-        id: "comp-2",
-        agent: "scout",
-        table: iss.table,
-        column: iss.columns[0] ?? null,
-        text: `pairing (${cols}) lets Postgres satisfy filter + ORDER BY in one scan`,
-      },
-      {
-        id: "comp-3",
-        agent: "chaos",
-        table: iss.table,
-        column: iss.columns[0] ?? null,
-        text: `quicksort on ${iss.table} burns work_mem without (${cols}) index`,
-      }
+      { id: "amb-cp-1", agent: "scout", table: iss.table, column: iss.columns[0] ?? null, text: `composite gap on ${iss.table}(${cols})` },
+      { id: "amb-cp-2", agent: "scout", table: iss.table, column: iss.columns[0] ?? null, text: `(${cols}) lets Postgres skip in-mem sort` },
+      { id: "amb-cp-3", agent: "chaos", table: iss.table, column: iss.columns[0] ?? null, text: `quicksort burning work_mem on ${iss.table}` }
     );
   }
 
@@ -584,27 +975,9 @@ export function pickAmbientObservation(
     const iss = redundants[0];
     const col = iss.columns[0] ?? "id";
     candidates.push(
-      {
-        id: "red-1",
-        agent: "scout",
-        table: iss.table,
-        column: col,
-        text: `${iss.table}.${col} looks redundant (covered by leftmost-prefix rule)`,
-      },
-      {
-        id: "red-2",
-        agent: "chaos",
-        table: iss.table,
-        column: col,
-        text: `paying double write amplification on ${iss.table}.${col} for no extra read win`,
-      },
-      {
-        id: "red-3",
-        agent: "scout",
-        table: iss.table,
-        column: col,
-        text: `dropping duplicate index on ${iss.table}.${col} frees buffer cache RAM`,
-      }
+      { id: "amb-rd-1", agent: "scout", table: iss.table, column: col, text: `${iss.table}.${col} shadowed by leftmost-prefix` },
+      { id: "amb-rd-2", agent: "chaos", table: iss.table, column: col, text: `double write tax on redundant ${iss.table}.${col}` },
+      { id: "amb-rd-3", agent: "scout", table: iss.table, column: col, text: `drop duplicate ${iss.table}.${col} to free RAM` }
     );
   }
 
@@ -612,70 +985,22 @@ export function pickAmbientObservation(
     const wRows = formatRowCount(simulation.tableMetrics[wide.name]?.estimatedRows ?? 1000);
     const hasJsonb = wide.columns.some((c) => c.type.toLowerCase().includes("json"));
     candidates.push(
-      {
-        id: "wide-1",
-        agent: "chaos",
-        table: wide.name,
-        column: null,
-        text: `${wide.name} averages ${wide.avgRowBytes}B/row across ${wRows} rows`,
-      },
-      {
-        id: "wide-2",
-        agent: "chaos",
-        table: wide.name,
-        column: null,
-        text: hasJsonb
-          ? `watch TOAST bloat on ${wide.name}'s JSONB column (${wide.avgRowBytes}B/row)`
-          : `wide rows on ${wide.name} reduce tuples per 8KB heap page`,
-      },
-      {
-        id: "wide-3",
-        agent: "scout",
-        table: wide.name,
-        column: null,
-        text: `${wide.name} holds ${formatSizeMb(simulation.tableMetrics[wide.name]?.estimatedSizeMb ?? 1)} heap; keep SELECT lists narrow`,
-      }
+      { id: "amb-wd-1", agent: "chaos", table: wide.name, column: null, text: `${wide.name} averages ${wide.avgRowBytes}B/row (${wRows} rows)` },
+      { id: "amb-wd-2", agent: "scout", table: wide.name, column: null, text: hasJsonb ? `${wide.name} has JSONB (${wide.avgRowBytes}B); seq scans hurt` : `wide rows on ${wide.name} shrink 8KB page density` },
+      { id: "amb-wd-3", agent: "scout", table: wide.name, column: null, text: `${wide.name} holds ${formatSizeMb(simulation.tableMetrics[wide.name]?.estimatedSizeMb ?? 1)} heap` },
+      { id: "amb-wd-4", agent: "chaos", table: wide.name, column: null, text: `watch TOAST bloat on ${wide.name} under heavy churn` }
     );
   }
 
   if (hottest) {
     const hLat = formatLatency(simulation.tableMetrics[hottest.name]?.estimatedLatencyMs ?? 1);
     candidates.push(
-      {
-        id: "scale-1",
-        agent: "scout",
-        table: hottest.name,
-        column: null,
-        text: `simulating ${totalRowsStr} total rows (${heapStr} heap, +${idxStr} idx)`,
-      },
-      {
-        id: "scale-2",
-        agent: "chaos",
-        table: hottest.name,
-        column: null,
-        text: `write tax sits at +${simulation.writeTaxPct}% under ${simulation.workload} profile`,
-      },
-      {
-        id: "scale-3",
-        agent: "scout",
-        table: hottest.name,
-        column: null,
-        text: `${hottest.name} leads latency at ${hLat} (schema health ${simulation.healthScore}/100)`,
-      },
-      {
-        id: "scale-4",
-        agent: "chaos",
-        table: hottest.name,
-        column: null,
-        text: `run Stress Test in the dock to watch traffic back up on ${hottest.name}`,
-      },
-      {
-        id: "scale-5",
-        agent: "scout",
-        table: hottest.name,
-        column: null,
-        text: `press / anywhere on the canvas to ask me about ${hottest.name}`,
-      }
+      { id: "amb-sc-1", agent: "scout", table: hottest.name, column: null, text: `${totalRowsStr} rows (${heapStr} heap, +${idxStr} idx)` },
+      { id: "amb-sc-2", agent: "chaos", table: hottest.name, column: null, text: `write tax +${simulation.writeTaxPct}% on ${simulation.workload} load` },
+      { id: "amb-sc-3", agent: "scout", table: hottest.name, column: null, text: `${hottest.name} leads latency at ${hLat}` },
+      { id: "amb-sc-4", agent: "chaos", table: hottest.name, column: null, text: `try Stress Test to watch ${hottest.name} back up` },
+      { id: "amb-sc-5", agent: "scout", table: hottest.name, column: null, text: `press / on canvas to ask about ${hottest.name}` },
+      { id: "amb-sc-6", agent: "chaos", table: hottest.name, column: null, text: `schema health sitting at ${simulation.healthScore}/100` }
     );
   }
 
@@ -683,20 +1008,8 @@ export function pickAmbientObservation(
     const tm = simulation.tableMetrics[t.name];
     if (tm && tm.status === "healthy") {
       candidates.push(
-        {
-          id: `healthy-${t.name}-1`,
-          agent: "scout",
-          table: t.name,
-          column: null,
-          text: `${t.name} looks crisp at ${formatLatency(tm.estimatedLatencyMs)} (${tm.indexCount} idx)`,
-        },
-        {
-          id: `healthy-${t.name}-2`,
-          agent: "chaos",
-          table: t.name,
-          column: null,
-          text: `${t.name} surviving load cleanly, zero seq scan risk`,
-        }
+        { id: `amb-ok-${t.name}-1`, agent: "scout", table: t.name, column: null, text: `${t.name} crisp at ${formatLatency(tm.estimatedLatencyMs)}` },
+        { id: `amb-ok-${t.name}-2`, agent: "chaos", table: t.name, column: null, text: `${t.name} shrugging off load cleanly` }
       );
     }
   }
@@ -704,47 +1017,20 @@ export function pickAmbientObservation(
   if (unfixed.length === 0 && schema.tables[0]) {
     const t0 = schema.tables[0].name;
     candidates.push(
-      {
-        id: "all-clean-1",
-        agent: "scout",
-        table: t0,
-        column: null,
-        text: `zero sequential scans across ${totalRowsStr} rows; ${simulation.healthScore}/100 health`,
-      },
-      {
-        id: "all-clean-2",
-        agent: "chaos",
-        table: t0,
-        column: null,
-        text: `even at peak QPS, every join stays on B-Tree indexes`,
-      },
-      {
-        id: "all-clean-3",
-        agent: "scout",
-        table: t0,
-        column: null,
-        text: `export the migration SQL when ready, zero lock downtime`,
-      }
+      { id: "amb-cl-1", agent: "scout", table: t0, column: null, text: `zero seq scans across ${totalRowsStr} rows` },
+      { id: "amb-cl-2", agent: "chaos", table: t0, column: null, text: `even peak QPS stays flat on B-Tree` },
+      { id: "amb-cl-3", agent: "scout", table: t0, column: null, text: `export migration SQL when ready` }
     );
   }
 
   if (candidates.length === 0) return null;
-
-  let pool = candidates.filter((c) => !usedTemplateIds.has(c.id));
-  if (pool.length === 0) {
-    usedTemplateIds.clear();
-    pool = candidates;
-  }
-
-  const pick = pool[Math.floor(usedTemplateIds.size * 7) % pool.length];
-  usedTemplateIds.add(pick.id);
-
+  const chosen = pickFromPool(candidates, usedIds);
   return {
-    templateId: pick.id,
-    agent: pick.agent,
-    table: pick.table,
-    column: pick.column,
-    text: pick.text,
+    templateId: chosen.id,
+    agent: chosen.agent,
+    table: chosen.table,
+    column: chosen.column,
+    text: clipLine(chosen.text),
   };
 }
 
@@ -789,7 +1075,7 @@ export function analyzeUserCanvasPrompt(
       agent: "chaos",
       action: "start_stress",
       targetTable,
-      reply: `launching live traffic burst across ${schema.foreignKeys.length} joins now`,
+      reply: clipLine(`firing load burst across ${schema.foreignKeys.length} joins`),
     };
   }
 
@@ -798,7 +1084,7 @@ export function analyzeUserCanvasPrompt(
       agent: "chaos",
       action: "open_lock_auditor",
       targetTable,
-      reply: `opening Migration Lock Auditor to check DDL lock levels`,
+      reply: clipLine(`opening Lock Auditor to check DDL safety`),
     };
   }
 
@@ -808,10 +1094,11 @@ export function analyzeUserCanvasPrompt(
       agent: "architect",
       action: "start_swarm",
       targetTable,
-      reply:
+      reply: clipLine(
         remaining > 0
-          ? `kicking off Swarm Fix across ${remaining} bottleneck(s)`
-          : `all bottlenecks are already indexed and healthy`,
+          ? `starting Swarm Fix on ${remaining} bottleneck(s)`
+          : `already 100% indexed and clean`
+      ),
     };
   }
 
@@ -821,7 +1108,7 @@ export function analyzeUserCanvasPrompt(
         agent: "architect",
         action: "inspect",
         targetTable: null,
-        reply: `hover or name a table and I will index it CONCURRENTLY`,
+        reply: clipLine(`hover or name a table to index CONCURRENTLY`),
       };
     }
     if (tableIssues.length > 0) {
@@ -830,14 +1117,16 @@ export function analyzeUserCanvasPrompt(
         agent: "architect",
         action: "fix_table",
         targetTable,
-        reply: `on it. applying ${tableIssues.length} fix(es) on ${targetTable} (${formatLatency(top.beforeMs)} -> ${formatLatency(top.afterMs)})`,
+        reply: clipLine(
+          `applying ${tableIssues.length} fix(es) on ${targetTable} (${formatLatency(top.beforeMs)} -> ${formatLatency(top.afterMs)})`
+        ),
       };
     }
     return {
       agent: "architect",
       action: "fix_table",
       targetTable,
-      reply: `${targetTable} has no flagged issues; toggling leading column check`,
+      reply: clipLine(`${targetTable} looks clean; checking leading column`),
     };
   }
 
@@ -846,7 +1135,9 @@ export function analyzeUserCanvasPrompt(
       agent: "scout",
       action: "inspect",
       targetTable: null,
-      reply: `schema health is ${simulation.healthScore}/100 (${formatLatency(simulation.totalLatencyMs)} total)`,
+      reply: clipLine(
+        `health ${simulation.healthScore}/100 (${formatLatency(simulation.totalLatencyMs)} total)`
+      ),
     };
   }
 
@@ -856,7 +1147,9 @@ export function analyzeUserCanvasPrompt(
       agent: "scout",
       action: "inspect",
       targetTable,
-      reply: `${targetTable}: ${formatRowCount(metric.estimatedRows)} rows, ${tableDef.avgRowBytes}B/row, ${formatLatency(metric.estimatedLatencyMs)}. Top issue: ${top.columns.join(", ")} (${top.type.replaceAll("_", " ").toLowerCase()})`,
+      reply: clipLine(
+        `${targetTable}: ${formatRowCount(metric.estimatedRows)}, ${tableDef.avgRowBytes}B/row, ${formatLatency(metric.estimatedLatencyMs)} (${top.columns[0]})`
+      ),
     };
   }
 
@@ -864,6 +1157,8 @@ export function analyzeUserCanvasPrompt(
     agent: "scout",
     action: "inspect",
     targetTable,
-    reply: `${targetTable} looks clean: ${formatRowCount(metric.estimatedRows)} rows, ${metric.indexCount} idx, ${formatLatency(metric.estimatedLatencyMs)}`,
+    reply: clipLine(
+      `${targetTable} clean: ${formatRowCount(metric.estimatedRows)}, ${metric.indexCount} idx, ${formatLatency(metric.estimatedLatencyMs)}`
+    ),
   };
 }

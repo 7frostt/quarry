@@ -188,8 +188,18 @@ export function QuarryWorkspace({
   const localFileInputRef = useRef<HTMLInputElement | null>(null);
   const canvasDragDepthRef = useRef<number>(0);
   const swarmResetRef = useRef<
-    ((nextSchema: SchemaModel, nextPositions: Record<string, { x: number; y: number }>) => void) | null
+    | ((
+        nextSchema: SchemaModel,
+        nextPositions: Record<string, { x: number; y: number }>,
+        sourceLabel?: string
+      ) => void)
+    | null
   >(null);
+  const swarmReactiveRef = useRef<{
+    reactToManualFix: (tableName: string, columnName: string, savedMs: number) => void;
+    reactToReset: () => void;
+    reactToQueryPlan: (result: QuerySimulationResult) => void;
+  } | null>(null);
 
   useEffect(() => {
     return () => {
@@ -379,7 +389,7 @@ export function QuarryWorkspace({
       );
       setInitialPositions(nextPos);
       setLayoutResetKey((n) => n + 1);
-      swarmResetRef.current?.(parsed.schema, nextPos);
+      swarmResetRef.current?.(parsed.schema, nextPos, preset.label);
       if (switchTimerRef.current) clearTimeout(switchTimerRef.current);
       setIsSwitchingPreset(true);
       switchTimerRef.current = setTimeout(() => {
@@ -411,7 +421,7 @@ export function QuarryWorkspace({
       );
       setInitialPositions(nextPos);
       setLayoutResetKey((n) => n + 1);
-      swarmResetRef.current?.(nextSchema, nextPos);
+      swarmResetRef.current?.(nextSchema, nextPos, nextSchema.name);
       showToast(`Loaded ${nextSchema.name}`);
     },
     [layoutDirection, showToast]
@@ -451,7 +461,7 @@ export function QuarryWorkspace({
       );
       setInitialPositions(nextPos);
       setLayoutResetKey((n) => n + 1);
-      swarmResetRef.current?.(parsed.schema, nextPos);
+      swarmResetRef.current?.(parsed.schema, nextPos, record.name);
       showToast(`Loaded cloud snapshot "${record.name}"`);
     },
     [layoutDirection, showToast]
@@ -503,8 +513,18 @@ export function QuarryWorkspace({
         customIndexes,
         removing ? "Reverted fix" : "Applied virtual fix"
       );
+      if (!removing) {
+        const issue = simulation.issues.find((i) => i.id === issueId);
+        if (issue) {
+          swarmReactiveRef.current?.reactToManualFix(
+            issue.table,
+            issue.columns[0] ?? "id",
+            Math.max(0, issue.beforeMs - issue.afterMs)
+          );
+        }
+      }
     },
-    [appliedFixIds, customIndexes, commitFixState]
+    [appliedFixIds, customIndexes, commitFixState, simulation.issues]
   );
 
   const handleToggleColumnIndex = useCallback(
@@ -534,6 +554,7 @@ export function QuarryWorkspace({
           },
         ];
         commitFixState(appliedFixIds, nextCustom, `Indexed ${tableName}.${columnName}`);
+        swarmReactiveRef.current?.reactToManualFix(tableName, columnName, 0);
       }
     },
     [appliedFixIds, customIndexes, commitFixState]
@@ -557,6 +578,7 @@ export function QuarryWorkspace({
 
   const handleRevertAll = useCallback(() => {
     commitFixState(new Set(), [], "Reset all virtual indexes");
+    swarmReactiveRef.current?.reactToReset();
   }, [commitFixState]);
 
   const handleOpenLockAuditorFromSwarm = useCallback(() => {
@@ -579,7 +601,17 @@ export function QuarryWorkspace({
 
   useEffect(() => {
     swarmResetRef.current = swarm.resetSwarmForSchema;
-  }, [swarm.resetSwarmForSchema]);
+    swarmReactiveRef.current = {
+      reactToManualFix: swarm.reactToManualFix,
+      reactToReset: swarm.reactToReset,
+      reactToQueryPlan: swarm.reactToQueryPlan,
+    };
+  }, [
+    swarm.resetSwarmForSchema,
+    swarm.reactToManualFix,
+    swarm.reactToReset,
+    swarm.reactToQueryPlan,
+  ]);
 
   const isAnyModalOpen =
     editorState.open || isExportOpen || isCloudModalOpen || isPaletteOpen;
@@ -629,14 +661,19 @@ export function QuarryWorkspace({
             },
             source: data.source,
           });
+          swarmReactiveRef.current?.reactToQueryPlan(data);
+        } else {
+          const fallbackPlan = simulateQuery(prompt, schema, simulation);
+          swarmReactiveRef.current?.reactToQueryPlan(fallbackPlan);
         }
       } catch {
-        // Local deterministic fallback is already active via activeQueryPrompt
+        const fallbackPlan = simulateQuery(prompt, schema, simulation);
+        swarmReactiveRef.current?.reactToQueryPlan(fallbackPlan);
       } finally {
         setIsQueryLoading(false);
       }
     },
-    [schema, baseRowScale, workload, appliedFixIds]
+    [schema, simulation, baseRowScale, workload, appliedFixIds]
   );
 
   const handleInspectPlan = useCallback(
